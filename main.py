@@ -1074,13 +1074,9 @@ def sync_with_fleet_master() -> None:
         STATE.setdefault("fleet_nodes", {})["master"] = telemetry
         if supabase:
             try:
-                rows = supabase.table("fleet_nodes").select("*").execute().data
-                if rows is not None:
-                    fresh = {"master": telemetry}
-                    for row in rows:
-                        if row.get("node_id") and row["node_id"] != "master":
-                            fresh[row["node_id"]] = row
-                    STATE["fleet_nodes"] = fresh
+                for row in (supabase.table("fleet_nodes").select("*").execute().data or []):
+                    if row.get("node_id") and row["node_id"] != "master":
+                        STATE["fleet_nodes"][row["node_id"]] = row
             except Exception:
                 pass
             try:
