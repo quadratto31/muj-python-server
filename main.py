@@ -17,6 +17,7 @@ import mimetypes
 import threading
 import urllib.request
 import urllib.parse
+import urllib.error
 from datetime import datetime, date, timezone, timedelta
 from typing import Optional, Dict, Any, List
 
@@ -4983,22 +4984,53 @@ def _provision_node_core(nid: str, instance_name: str, base_url: str, plan: str)
     final_url = base_url or f"https://vaultgrid-{clean_nid}.onrender.com"
 
     owner_id = _resolve_render_owner_id()
-    if RENDER_API_KEY and owner_id and RENDER_REPO_URL:
-        payload = {
-            "type": "web_service", "name": f"vaultgrid-{clean_nid}", "ownerId": owner_id,
-            "repo": RENDER_REPO_URL, "autoDeploy": "yes", "branch": "main",
-            "envVars": [{"key": k, "value": v} for k, v in env_vars.items()],
-            "serviceDetails": {"env": "python", "plan": "free", "envSpecificDetails": {"buildCommand": "pip install -r requirements.txt", "startCommand": "uvicorn main:app --host 0.0.0.0 --port $PORT"}},
-        }
-        try:
-            req = urllib.request.Request("https://api.render.com/v1/services", data=json.dumps(payload).encode("utf-8"), headers={"Authorization": f"Bearer {RENDER_API_KEY}", "Content-Type": "application/json", "Accept": "application/json"}, method="POST")
-            with urllib.request.urlopen(req, timeout=20) as resp:
-                rd = json.loads(resp.read().decode("utf-8"))
-                svc = rd.get("service", rd)
-                final_url = svc.get("serviceDetails", {}).get("url") or final_url
-                render_status = f"Render Web Service automaticky vytvořen ({svc.get('id', 'OK')})"
-        except Exception as exc:
-            render_status = f"Render API chyba: {exc}"
+    clean_repo = RENDER_REPO_URL.strip().rstrip("/")
+    if clean_repo.endswith(".git"):
+        clean_repo = clean_repo[:-4]
+    render_branch = os.getenv("RENDER_BRANCH", "").strip()
+
+    if RENDER_API_KEY and owner_id and clean_repo:
+        for runtime_key in ("runtime", "env"):
+            service_details = {
+                runtime_key: "python",
+                "plan": "free",
+                "envSpecificDetails": {
+                    "buildCommand": "pip install -r requirements.txt",
+                    "startCommand": "uvicorn main:app --host 0.0.0.0 --port $PORT",
+                },
+            }
+            payload = {
+                "type": "web_service",
+                "name": f"vaultgrid-{clean_nid}",
+                "ownerId": owner_id,
+                "repo": clean_repo,
+                "autoDeploy": "yes",
+                "envVars": [{"key": k, "value": v} for k, v in env_vars.items()],
+                "serviceDetails": service_details,
+            }
+            if render_branch:
+                payload["branch"] = render_branch
+            try:
+                req = urllib.request.Request(
+                    "https://api.render.com/v1/services",
+                    data=json.dumps(payload).encode("utf-8"),
+                    headers={"Authorization": f"Bearer {RENDER_API_KEY}", "Content-Type": "application/json", "Accept": "application/json"},
+                    method="POST",
+                )
+                with urllib.request.urlopen(req, timeout=20) as resp:
+                    rd = json.loads(resp.read().decode("utf-8"))
+                    svc = rd.get("service", rd)
+                    final_url = svc.get("serviceDetails", {}).get("url") or final_url
+                    render_status = f"Render Web Service automaticky vytvořen ({svc.get('id', 'OK')})"
+                    break
+            except urllib.error.HTTPError as he:
+                err_body = he.read().decode("utf-8", errors="replace")
+                render_status = f"Render API chyba ({he.code}): {err_body}"
+                if he.code != 400:
+                    break
+            except Exception as exc:
+                render_status = f"Render API chyba: {exc}"
+                break
 
     node_obj = {
         "node_id": clean_nid, "instance_name": env_vars["INSTANCE_NAME"], "edition": DEFAULT_EDITION_TAG,
