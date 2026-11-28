@@ -1484,23 +1484,6 @@ def login_page():
 
    current_node_id = os.getenv("NODE_ID", "").strip().lower()
     is_suspended = bool(cfg.get("suspended")) and (current_node_id == "zs31")
-    if is_suspended:
-        custom_msg = html.escape(cfg.get("custom_message") or "Předplatné této cloudové instance je dočasně pozastaveno. Veškerá vaše data zůstávají v bezpečí.")
-        return f"""<!DOCTYPE html><html lang="cs" data-theme="dark"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-        <title>{brand_main} — Pozastaveno</title>{APEX_CSS}{THEME_SCRIPT}</head>
-        <body style="display:flex; align-items:center; justify-content:center; min-height:100vh; padding:20px;">
-            <div class="panel" style="width:100%; max-width:460px; padding:28px; border-color:var(--warning);">
-                <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;">
-                    <div class="brand-title"><div class="brand-logo-box">{svg("server")}</div><div><div>{brand_main}</div><div style="font-size:11px; color:var(--text-muted);">{html.escape(brand_sub)}</div></div></div>
-                    <span class="badge badge-warn">POZASTAVENO</span>
-                </div>
-                <p style="color:var(--text-muted); margin-bottom:18px;">{custom_msg}</p>
-                <div style="font-size:12px; color:var(--text-muted); padding:12px; background:var(--bg-app); border-radius:8px; border:1px solid var(--border);">
-                    Tarif: <strong class="mono">{html.escape(cfg.get('plan_label', ''))}</strong> • Kontaktujte správce služby pro obnovení provozu.
-                </div>
-            </div>
-        </body></html>"""
-
     db_warn = ""
     if supabase is None:
         db_warn = '<div class="alert-bar err" style="margin-bottom:14px;">Databáze Supabase není připojena. Zkontrolujte proměnné <strong>SUPABASE_URL</strong> a <strong>SUPABASE_KEY</strong> v nastavení Renderu.</div>'
