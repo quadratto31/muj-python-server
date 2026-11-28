@@ -3170,7 +3170,7 @@ WORKSTATION_HTML = r"""<!DOCTYPE html>
     async function reqUpgrade(plan) { await fetch('/api/subscription/request-upgrade', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ requested_plan: plan }) }); toast('Požadavek odeslán.'); await reloadBoot(); }
     function renderFleet() {
       const g = document.getElementById('fleet-grid'); if (!g) return;
-      g.innerHTML = Object.values(BOOT.fleet_nodes || {}).map(n => `<div class="kpi-card"><div style="display:flex; justify-content:space-between;"><div><strong>${esc(n.instance_name)}</strong><div class="mono" style="font-size:11px; color:var(--muted);">ID: ${esc(n.node_id)} • OTA: ${esc(n.ota_version||'31.0')}</div></div><span class="pill pill-ok">${esc(String(n.status||'online').toUpperCase())}</span></div><div style="margin-top:10px; font-size:12.5px;"><div>Tarif: <strong>${esc(String(n.plan||'free').toUpperCase())}</strong> • ${n.storage_used_mb||0} / ${n.quota_mb||2048} MB</div><div class="meter"><div class="meter-bar" style="width:${Math.min(100, Math.max(4, ((n.storage_used_mb||0)/(n.quota_mb||2048))*100))}%"></div></div></div><div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;"><select style="width:auto; padding:5px 9px; font-size:12px;" onchange="updateNode('${esc(n.node_id)}', this.value, false)">${Object.keys(BOOT.plans || {}).map(k => `<option value="${esc(k)}" ${k===n.plan?'selected':''}>${esc(k.toUpperCase())}</option>`).join('')}</select>${n.base_url?`<a class="btn btn-sm" href="${esc(n.base_url)}" target="_blank">Otevřít</a>`:''}${n.node_id!=='master'?`<button class="btn btn-sm btn-danger" onclick="updateNode('${esc(n.node_id)}','${esc(n.plan)}',true)">Reset /setup</button>`:''}</div></div>`).join('');
+      g.innerHTML = Object.values(BOOT.fleet_nodes || {}).map(n => `<div class="kpi-card"><div style="display:flex; justify-content:space-between;"><div><strong>${esc(n.instance_name)}</strong><div class="mono" style="font-size:11px; color:var(--muted);">ID: ${esc(n.node_id)} • OTA: ${esc(n.ota_version||'31.0')}</div></div><span class="pill pill-ok">${esc(String(n.status||'online').toUpperCase())}</span></div><div style="margin-top:10px; font-size:12.5px;"><div>Tarif: <strong>${esc(String(n.plan||'free').toUpperCase())}</strong> • ${n.storage_used_mb||0} / ${n.quota_mb||2048} MB</div><div class="meter"><div class="meter-bar" style="width:${Math.min(100, Math.max(4, ((n.storage_used_mb||0)/(n.quota_mb||2048))*100))}%"></div></div></div><div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;"><select style="width:auto; padding:5px 9px; font-size:12px;" onchange="updateNode('${esc(n.node_id)}', this.value, false)">${Object.keys(BOOT.plans || {}).map(k => `<option value="${esc(k)}" ${k===n.plan?'selected':''}>${esc(k.toUpperCase())}</option>`).join('')}</select>${n.base_url?`<a class="btn btn-sm" href="${esc(n.base_url)}" target="_blank">Otevřít</a>`:''}${n.node_id!=='master'?`<button class="btn btn-sm btn-danger" onclick="updateNode('${esc(n.node_id)}','${esc(n.plan)}',true)">Reset /setup</button> <button class="btn btn-sm btn-danger" onclick="deleteNode('${esc(n.node_id)}')">Smazat</button>`:''}</div></div>`).join('');
       document.getElementById('fleet-orders').innerHTML = (BOOT.fleet_orders||[]).length ? BOOT.fleet_orders.map(o => `<div style="padding:7px 0; border-bottom:1px solid var(--border); display:flex; justify-content:space-between;"><span>Uzel <strong>${esc(o.node_id)}</strong> -> <strong>${esc(String(o.requested_plan||'pro').toUpperCase())}</strong></span><button class="btn btn-sm btn-primary" onclick="resolveOrder('${esc(o.id)}','${esc(o.node_id)}','${esc(o.requested_plan)}')">Schválit</button></div>`).join('') : 'Žádné požadavky.';
       document.getElementById('fleet-errors').innerHTML = (BOOT.fleet_errors||[]).length ? BOOT.fleet_errors.slice(0,8).map(e => `<div style="padding:6px 0; border-bottom:1px solid var(--border); font-size:12px;"><strong style="color:#fca5a5;">[${esc(e.node_id)}]</strong> ${esc(e.path)}: ${esc(e.message)}</div>`).join('') : 'Bez chyb.';
     }
@@ -3184,6 +3184,11 @@ WORKSTATION_HTML = r"""<!DOCTYPE html>
       toast('Uzel založen!'); await reloadBoot();
     }
     async function updateNode(node_id, plan, force_reset) { await fetch('/api/fleet/nodes/update', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ node_id, plan, force_reset }) }); toast('Uzel aktualizován.'); await reloadBoot(); }
+    async function deleteNode(node_id) {
+  await fetch('/api/fleet/nodes/delete', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ node_id }) });
+  toast('Uzel odstraněn z Fleet Controlu.');
+  await reloadBoot();
+}
     async function resolveOrder(order_id, node_id, plan) { await fetch('/api/fleet/orders/resolve', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ order_id, node_id, plan }) }); toast('Schváleno.'); await reloadBoot(); }
     function openOtaModal() { openModal(`<h3 style="margin:0 0 8px;">Vydat OTA aktualizaci</h3><input class="input" id="ota-v" value="31.0.1-titan" style="margin-bottom:10px;"><textarea class="input" id="ota-c" rows="3" style="margin-bottom:14px;">Aktualizace VaultGrid OS.</textarea><button class="btn btn-primary" onclick="publishOta()">Publikovat</button>`); }
     async function publishOta() { await fetch('/api/ota/publish', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ version: document.getElementById('ota-v').value, changelog: document.getElementById('ota-c').value }) }); closeModal(); toast('OTA publikováno.'); await reloadBoot(); }
@@ -5156,7 +5161,22 @@ async def fleet_node_upd(request: Request):
     save_state(STATE, sync_hf=True)
     return {"ok": True}
 
-
+@app.post("/api/fleet/nodes/delete")
+async def fleet_node_del(request: Request):
+    u = require_user(request)
+    if not (IS_MASTER_NODE or u.get("role") == "superadmin"):
+        raise HTTPException(status_code=403)
+    nid = ((await request.json()).get("node_id") or "").strip().lower()
+    if not nid or nid == "master":
+        raise HTTPException(status_code=400, detail="Master uzel nelze smazat")
+    STATE.get("fleet_nodes", {}).pop(nid, None)
+    if supabase:
+        try:
+            supabase.table("fleet_nodes").delete().eq("node_id", nid).execute()
+        except Exception:
+            pass
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
 @app.post("/api/fleet/orders/resolve")
 async def fleet_order_res(request: Request):
     u = require_user(request)
