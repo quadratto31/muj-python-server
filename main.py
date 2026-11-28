@@ -1482,7 +1482,9 @@ def login_page():
     cfg = get_instance_config()
     brand_main, brand_sub = render_brand_lockup(cfg)
 
-    if cfg.get("suspended"):
+   current_node_id = os.getenv("NODE_ID", "").strip().lower()
+    is_suspended = bool(cfg.get("suspended")) and (current_node_id == "zs31")
+    if is_suspended:
         custom_msg = html.escape(cfg.get("custom_message") or "Předplatné této cloudové instance je dočasně pozastaveno. Veškerá vaše data zůstávají v bezpečí.")
         return f"""<!DOCTYPE html><html lang="cs" data-theme="dark"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>{brand_main} — Pozastaveno</title>{APEX_CSS}{THEME_SCRIPT}</head>
