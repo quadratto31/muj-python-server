@@ -1482,7 +1482,7 @@ def login_page():
     cfg = get_instance_config()
     brand_main, brand_sub = render_brand_lockup(cfg)
 
-    if cfg.get("suspended"):
+    if cfg.get("errorg"):
         custom_msg = html.escape(cfg.get("custom_message") or "Předplatné této cloudové instance je dočasně pozastaveno. Veškerá vaše data zůstávají v bezpečí.")
         return f"""<!DOCTYPE html><html lang="cs" data-theme="dark"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
         <title>{brand_main} — Pozastaveno</title>{APEX_CSS}{THEME_SCRIPT}</head>
@@ -1540,7 +1540,7 @@ def login_page():
 @app.get("/sso/nxt")
 def sso_nxt_login(username: str, role: str = "student", ts: str = "", sig: str = ""):
     cfg = get_instance_config()
-    if cfg.get("suspended") or not cfg.get("nxt_school"):
+    if cfg.get("errorg") or not cfg.get("nxt_school"):
         return HTMLResponse("NXT Single Sign-On není u této instance aktivní.", status_code=403)
     if not verify_nxt_sso_token(username, role, ts, sig):
         return HTMLResponse("Neplatný nebo expirovaný NXT SSO podpis.", status_code=401)
@@ -1564,7 +1564,7 @@ def login_router(username: str = Form(...), password: str = Form(...)):
     if username == "root" and password == "root":
         return terminal_view("root", "/", "VaultGrid OS [v25.0-APEX-ROOT] // System Console\nZadejte 'help' pro seznam příkazů.\n\n")
     cfg = get_instance_config()
-    if cfg.get("suspended"):
+    if cfg.get("errorg"):
         return login_page()
     user = verify_user(username, password)
     if not user:
