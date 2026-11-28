@@ -41,6 +41,20 @@ from huggingface_hub import HfApi
 
 app = FastAPI(title="VaultGrid OS v25.0 APEX Ultimate", version="25.0")
 
+@app.exception_handler(Exception)
+async def global_exception_handler(request: Request, exc: Exception):
+    return HTMLResponse(
+        content=f"""<!DOCTYPE html><html lang="cs"><head><meta charset="UTF-8"><title>VaultGrid Diagnostika</title></head>
+        <body style="background:#090b0f;color:#f1f5f9;font-family:sans-serif;padding:40px;">
+        <div style="max-width:680px;margin:0 auto;background:#131821;border:1px solid #ef4444;border-radius:12px;padding:24px;">
+        <h2 style="color:#f87171;margin-top:0;">Diagnostika chyby serveru</h2>
+        <p><strong>Typ chyby:</strong> {html.escape(type(exc).__name__)}</p>
+        <pre style="background:#090b0f;padding:12px;border-radius:8px;overflow-x:auto;color:#fca5a5;">{html.escape(str(exc))}</pre>
+        <a href="/" style="color:#60a5fa;">Zpět na přihlášení</a>
+        </div></body></html>""",
+        status_code=500
+    )
+
 CORE_VERSION = "25.0-APEX"
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
@@ -75,6 +89,11 @@ VIDEO_EXTENSIONS = {"mp4", "mov", "avi", "webm", "mkv"}
 AUDIO_EXTENSIONS = {"mp3", "wav", "flac", "ogg", "m4a"}
 IMAGE_EXTENSIONS = {"png", "jpg", "jpeg", "gif", "webp", "svg"}
 MODEL_3D_EXTENSIONS = {"stl", "obj"}
+EDITABLE_EXTENSIONS = {"txt", "md", "py", "html", "css", "js", "json", "csv", "xml", "yml", "yaml", "log"}
+
+LOADED_OTA_MODULES: dict[str, dict] = {}
+CHUNK_SESSIONS: dict[str, dict] = {}
+WARPDROP_ROOMS: dict[str, dict] = {}
 
 SYSTEM_PROVIDERS = {
     "vault_chat", "system_lock", "vault_ota_module", "vault_note_item", "vault_pool",
@@ -1325,6 +1344,9 @@ def live_html_preview(id: int):
 @app.get("/", response_class=HTMLResponse)
 def login_page():
     active_ver = get_installed_ota_version()
+    db_warn = ""
+    if supabase is None:
+        db_warn = '<div class="alert-bar err" style="margin-bottom:14px;">Databáze Supabase není připojena. Zkontrolujte proměnné <strong>SUPABASE_URL</strong> a <strong>SUPABASE_KEY</strong> v nastavení Renderu.</div>'
     return f"""<!DOCTYPE html>
 <html lang="cs" data-theme="dark">
 <head>
@@ -1337,6 +1359,7 @@ def login_page():
             <div class="brand-title"><div class="brand-logo-box">{svg("server")}</div><span>VAULTGRID APEX</span></div>
             <span class="brand-ver">v{html.escape(active_ver)}</span>
         </div>
+        {db_warn}
         <p style="color:var(--text-muted); margin-top:0; margin-bottom:18px;">Enterprise Cloud NAS, 7 TB Multi-Pool, Cloud RAID-1, VaultPages Webhosting & Zero-Knowledge VaultCrypt.</p>
         <form action="/login-router" method="POST">
             <label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:5px;">Uživatelské jméno</label>
