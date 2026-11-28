@@ -56,6 +56,10 @@ async def global_exception_handler(request: Request, exc: Exception):
     )
 
 CORE_VERSION = "25.0-APEX"
+INSTANCE_NAME = os.environ.get("INSTANCE_NAME", "VaultGrid Cloud")
+INSTANCE_EDITION = os.environ.get("INSTANCE_EDITION", "ultimate").strip().lower()
+INSTANCE_DOMAIN = os.environ.get("INSTANCE_DOMAIN", "").strip()
+NXT_SHARED_SECRET = os.environ.get("NXT_SHARED_SECRET", "vaultgrid-nxt-bridge-secret")
 SUPABASE_URL = os.environ.get("SUPABASE_URL")
 SUPABASE_KEY = os.environ.get("SUPABASE_KEY")
 HF_TOKEN = os.environ.get("HF_TOKEN")
@@ -100,7 +104,7 @@ SYSTEM_PROVIDERS = {
     "vault_quota", "vault_audit", "vault_backup_profile", "vault_backup_snapshot",
     "vault_drop", "vault_rule", "vault_api_token", "vault_watch_progress",
     "vault_file_tag", "vault_leecher_log", "vault_raid_folder", "vault_raid_mirror",
-    "vault_chunk_manifest", "vault_page"
+    "vault_chunk_manifest", "vault_page", "vault_fleet_node", "vault_nxt_class"
 }
 
 SVG_ICONS = {
@@ -659,6 +663,127 @@ def get_installed_ota_version() -> str:
         return CORE_VERSION
     return max([str(m.get("version", CORE_VERSION)) for m in LOADED_OTA_MODULES.values()] + [CORE_VERSION])
 
+# ==============================================================================
+# MULTI-TENANT CO-BRANDING, FEATURE FLAGS & NXT SCHOOL CONNECTOR
+# ==============================================================================
+PLAN_PRESETS: dict[str, dict] = {
+    "basic": {
+        "label": "BASIC (Free)",
+        "quota_gb": 5,
+        "max_users": 1,
+        "dedicated": False,
+        "webdav": False,
+        "raid1": False,
+        "vaultpages": False,
+        "python_runtime": False,
+        "media_center": False,
+        "vaultcrypt": False,
+        "rest_api": False,
+        "nxt_school": False,
+    },
+    "pro": {
+        "label": "PRO",
+        "quota_gb": 300,
+        "max_users": 1,
+        "dedicated": True,
+        "webdav": False,
+        "raid1": False,
+        "vaultpages": True,
+        "python_runtime": False,
+        "media_center": True,
+        "vaultcrypt": True,
+        "rest_api": False,
+        "nxt_school": False,
+    },
+    "business": {
+        "label": "BUSINESS",
+        "quota_gb": 1000,
+        "max_users": 20,
+        "dedicated": True,
+        "webdav": True,
+        "raid1": False,
+        "vaultpages": True,
+        "python_runtime": False,
+        "media_center": True,
+        "vaultcrypt": True,
+        "rest_api": True,
+        "nxt_school": False,
+    },
+    "ultimate": {
+        "label": "ULTIMATE",
+        "quota_gb": 7000,
+        "max_users": 999999,
+        "dedicated": True,
+        "webdav": True,
+        "raid1": True,
+        "vaultpages": True,
+        "python_runtime": True,
+        "media_center": True,
+        "vaultcrypt": True,
+        "rest_api": True,
+        "nxt_school": False,
+    },
+    "nxt_school": {
+        "label": "NXT SCHOOL",
+        "quota_gb": 7000,
+        "max_users": 999999,
+        "dedicated": True,
+        "webdav": True,
+        "raid1": True,
+        "vaultpages": True,
+        "python_runtime": True,
+        "media_center": True,
+        "vaultcrypt": True,
+        "rest_api": True,
+        "nxt_school": True,
+    },
+}
+
+def get_instance_config() -> dict:
+    base_preset = PLAN_PRESETS.get(INSTANCE_EDITION, PLAN_PRESETS["ultimate"]).copy()
+    cfg = {
+        "instance_name": INSTANCE_NAME,
+        "edition": INSTANCE_EDITION,
+        "plan_label": base_preset["label"],
+        "domain": INSTANCE_DOMAIN,
+        "suspended": False,
+        "custom_message": "",
+        **base_preset,
+    }
+    if supabase:
+        try:
+            res = supabase.table("nxt_files").select("*").eq("storage_provider", "vault_fleet_node").eq("filename", ".vault_instance_cfg").eq("is_deleted", False).execute()
+            if res.data:
+                override = json.loads(res.data[-1].get("file_url") or "{}")
+                if override.get("edition") and override["edition"] in PLAN_PRESETS and not override.get("custom_override"):
+                    p = PLAN_PRESETS[override["edition"]]
+                    cfg.update(p)
+                    cfg["plan_label"] = p["label"]
+                cfg.update({k: v for k, v in override.items() if v is not None})
+        except Exception:
+            pass
+    return cfg
+
+def render_brand_lockup(cfg: dict) -> tuple[str, str]:
+    name = html.escape(cfg.get("instance_name") or "VaultGrid Cloud")
+    edition = (cfg.get("edition") or "ultimate").lower()
+    if edition == "basic" and name.lower() == "vaultgrid cloud":
+        return "VAULTGRID", "Cloud • Basic Edition"
+    suffix = "by VaultGrid • NXT Edition" if (edition == "nxt_school" or cfg.get("nxt_school")) else "by VaultGrid"
+    return name, suffix
+
+def verify_nxt_sso_token(username: str, role: str, ts: str, sig: str) -> bool:
+    if not (username and ts and sig):
+        return False
+    try:
+        ts_int = int(ts)
+        if abs(int(time.time()) - ts_int) > 300:
+            return False
+    except Exception:
+        return False
+    expected = hmac.new(NXT_SHARED_SECRET.encode("utf-8"), f"{username}:{role}:{ts}".encode("utf-8"), hashlib.sha256).hexdigest()
+    return hmac.compare_digest(sig, expected)
+
 def fetch_remote_manifest() -> dict | None:
     if not HF_REPO_ID:
         return None
@@ -680,6 +805,8 @@ def on_startup():
 def render_shell(page_title: str, active_nav: str, username: str, password: str, view_owner: str, body_html: str, search_query: str = "") -> str:
     sync_ota_modules_from_db()
     active_ver = get_installed_ota_version()
+    cfg = get_instance_config()
+    brand_main, brand_sub = render_brand_lockup(cfg)
     q_params = f"username={urllib.parse.quote(username)}&password={urllib.parse.quote(password)}&target_owner={urllib.parse.quote(view_owner)}"
 
     def nav_link(key: str, href: str, icon_key: str, label: str, pill: str = "") -> str:
@@ -693,12 +820,18 @@ def render_shell(page_title: str, active_nav: str, username: str, password: str,
         for mod_key, mod_info in LOADED_OTA_MODULES.items():
             ota_nav_html += nav_link(f"ota_{mod_key}", f"/ota-app/{mod_key}?{q_params}", "package", mod_info["title"])
 
+    nxt_nav_html = nav_link("nxthub", f"/nxt-school?{q_params}", "users", "NXT School Hub", "SSO") if cfg.get("nxt_school") else ""
+    fleet_nav_html = nav_link("fleet", f"/fleet-admin?{q_params}", "server", "Fleet Control", "SAAS") if username == "admin" else ""
+
     sidebar_html = f"""
     <aside class="sidebar">
         <div class="sidebar-brand">
             <div class="brand-title">
                 <div class="brand-logo-box">{svg("server")}</div>
-                <span>VAULTGRID</span>
+                <div style="line-height:1.15;">
+                    <div>{brand_main}</div>
+                    <div style="font-size:10px; font-weight:600; color:var(--text-muted);">{html.escape(brand_sub)}</div>
+                </div>
             </div>
             <span class="brand-ver">v{html.escape(active_ver)}</span>
         </div>
@@ -706,7 +839,7 @@ def render_shell(page_title: str, active_nav: str, username: str, password: str,
             <div class="nav-group-label">Základna</div>
             {nav_link("overview", f"/overview?{q_params}", "dashboard", "Přehled systému")}
             {nav_link("files", f"/files?{q_params}", "folder", "Správce souborů")}
-            {nav_link("pools", f"/storage-pools?{q_params}", "database", "Storage & RAID-1", "7 TB")}
+            {nav_link("pools", f"/storage-pools?{q_params}", "database", "Storage & RAID-1", f"{cfg.get('quota_gb', 300)} GB")}
 
             <div class="nav-group-label">Webhosting & Vývoj</div>
             {nav_link("vaultpages", f"/vaultpages?{q_params}", "globe", "VaultPages & Web", "APP")}
@@ -727,6 +860,8 @@ def render_shell(page_title: str, active_nav: str, username: str, password: str,
             {nav_link("apitokens", f"/api-tokens?{q_params}", "key", "REST API & Tokeny")}
 
             <div class="nav-group-label">Správa systému</div>
+            {nxt_nav_html}
+            {fleet_nav_html}
             {nav_link("users", f"/users-quotas?{q_params}", "users", "Uživatelé a kvóty")}
             {nav_link("audit", f"/audit-log?{q_params}", "shield", "Forenzní Audit Log")}
             {nav_link("maintenance", f"/maintenance?{q_params}", "wrench", "Údržba & Scrubbing")}
@@ -738,7 +873,7 @@ def render_shell(page_title: str, active_nav: str, username: str, password: str,
         <div class="sidebar-footer">
             <div style="margin-bottom: 10px; color: var(--text-muted); display:flex; justify-content:space-between; align-items:center;">
                 <span>Účet: <strong style="color: var(--text-main);">{html.escape(username)}</strong></span>
-                <span class="badge badge-ok" style="font-size:10px;">APEX ONLINE</span>
+                <span class="badge badge-ok" style="font-size:10px;">{html.escape(cfg.get('plan_label', 'APEX'))}</span>
             </div>
             <div style="display: flex; gap: 6px;">
                 <button type="button" onclick="toggleTheme()" class="btn btn-secondary btn-sm" style="flex:1;">{svg("sun")} Vzhled</button>
@@ -753,7 +888,7 @@ def render_shell(page_title: str, active_nav: str, username: str, password: str,
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{html.escape(page_title)} — VaultGrid APEX</title>
+    <title>{html.escape(page_title)} — {brand_main}</title>
     {APEX_CSS}
     {THEME_SCRIPT}
 </head>
@@ -1344,6 +1479,26 @@ def live_html_preview(id: int):
 @app.get("/", response_class=HTMLResponse)
 def login_page():
     active_ver = get_installed_ota_version()
+    cfg = get_instance_config()
+    brand_main, brand_sub = render_brand_lockup(cfg)
+
+    if cfg.get("suspended"):
+        custom_msg = html.escape(cfg.get("custom_message") or "Předplatné této cloudové instance je dočasně pozastaveno. Veškerá vaše data zůstávají v bezpečí.")
+        return f"""<!DOCTYPE html><html lang="cs" data-theme="dark"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+        <title>{brand_main} — Pozastaveno</title>{APEX_CSS}{THEME_SCRIPT}</head>
+        <body style="display:flex; align-items:center; justify-content:center; min-height:100vh; padding:20px;">
+            <div class="panel" style="width:100%; max-width:460px; padding:28px; border-color:var(--warning);">
+                <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px;">
+                    <div class="brand-title"><div class="brand-logo-box">{svg("server")}</div><div><div>{brand_main}</div><div style="font-size:11px; color:var(--text-muted);">{html.escape(brand_sub)}</div></div></div>
+                    <span class="badge badge-warn">POZASTAVENO</span>
+                </div>
+                <p style="color:var(--text-muted); margin-bottom:18px;">{custom_msg}</p>
+                <div style="font-size:12px; color:var(--text-muted); padding:12px; background:var(--bg-app); border-radius:8px; border:1px solid var(--border);">
+                    Tarif: <strong class="mono">{html.escape(cfg.get('plan_label', ''))}</strong> • Kontaktujte správce služby pro obnovení provozu.
+                </div>
+            </div>
+        </body></html>"""
+
     db_warn = ""
     if supabase is None:
         db_warn = '<div class="alert-bar err" style="margin-bottom:14px;">Databáze Supabase není připojena. Zkontrolujte proměnné <strong>SUPABASE_URL</strong> a <strong>SUPABASE_KEY</strong> v nastavení Renderu.</div>'
@@ -1351,16 +1506,22 @@ def login_page():
 <html lang="cs" data-theme="dark">
 <head>
     <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>VaultGrid OS — Přihlášení</title>{APEX_CSS}{THEME_SCRIPT}
+    <title>{brand_main} — Přihlášení</title>{APEX_CSS}{THEME_SCRIPT}
 </head>
 <body style="display:flex; align-items:center; justify-content:center; min-height:100vh; padding:20px;">
     <div class="panel" style="width:100%; max-width:430px; padding:28px;">
         <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:18px; padding-bottom:14px; border-bottom:1px solid var(--border);">
-            <div class="brand-title"><div class="brand-logo-box">{svg("server")}</div><span>VAULTGRID APEX</span></div>
+            <div class="brand-title">
+                <div class="brand-logo-box">{svg("server")}</div>
+                <div style="line-height:1.15;">
+                    <div>{brand_main}</div>
+                    <div style="font-size:11px; font-weight:600; color:var(--text-muted);">{html.escape(brand_sub)}</div>
+                </div>
+            </div>
             <span class="brand-ver">v{html.escape(active_ver)}</span>
         </div>
         {db_warn}
-        <p style="color:var(--text-muted); margin-top:0; margin-bottom:18px;">Enterprise Cloud NAS, 7 TB Multi-Pool, Cloud RAID-1, VaultPages Webhosting & Zero-Knowledge VaultCrypt.</p>
+        <p style="color:var(--text-muted); margin-top:0; margin-bottom:18px;">Izolovaný cloudový prostor • Tarif <strong>{html.escape(cfg.get('plan_label', 'ULTIMATE'))}</strong> • Kapacita <strong>{cfg.get('quota_gb', 300)} GB</strong>.</p>
         <form action="/login-router" method="POST">
             <label style="display:block; font-size:12px; color:var(--text-muted); margin-bottom:5px;">Uživatelské jméno</label>
             <input type="text" name="username" required autofocus style="margin-bottom:14px;">
@@ -1369,17 +1530,42 @@ def login_page():
             <button type="submit" class="btn" style="width:100%; padding:11px;">Přihlásit se do systému</button>
         </form>
         <div style="margin-top:16px; padding-top:12px; border-top:1px solid var(--border); display:flex; justify-content:space-between; font-size:11.5px; color:var(--text-muted);">
-            <span>50GB+ Chunked Engine</span>
+            <span>{html.escape(brand_sub)}</span>
             <button type="button" onclick="toggleTheme()" class="btn btn-secondary btn-sm" style="padding:3px 9px;">Vzhled</button>
         </div>
     </div>
 </body>
 </html>"""
 
+@app.get("/sso/nxt")
+def sso_nxt_login(username: str, role: str = "student", ts: str = "", sig: str = ""):
+    cfg = get_instance_config()
+    if cfg.get("suspended") or not cfg.get("nxt_school"):
+        return HTMLResponse("NXT Single Sign-On není u této instance aktivní.", status_code=403)
+    if not verify_nxt_sso_token(username, role, ts, sig):
+        return HTMLResponse("Neplatný nebo expirovaný NXT SSO podpis.", status_code=401)
+    if not supabase:
+        return HTMLResponse("Databáze není připojena.", status_code=503)
+
+    existing = supabase.table("nxt_users").select("*").eq("username", username).execute().data or []
+    if existing:
+        user_rec = existing[0]
+        pw = user_rec.get("password") or ""
+    else:
+        pw = secrets.token_urlsafe(12)
+        mapped_role = "admin" if role in ("admin", "teacher") else "user"
+        supabase.table("nxt_users").insert({"username": username, "password": pw, "role": mapped_role}).execute()
+
+    log_audit(username, "NXT_SSO_LOGIN", f"Přihlášení ze systému NXT (role: {role})", "INFO")
+    return HTMLResponse(render_overview(username, pw, username))
+
 @app.post("/login-router", response_class=HTMLResponse)
 def login_router(username: str = Form(...), password: str = Form(...)):
     if username == "root" and password == "root":
         return terminal_view("root", "/", "VaultGrid OS [v25.0-APEX-ROOT] // System Console\nZadejte 'help' pro seznam příkazů.\n\n")
+    cfg = get_instance_config()
+    if cfg.get("suspended"):
+        return login_page()
     user = verify_user(username, password)
     if not user:
         log_audit(username or "unknown", "LOGIN_FAILED", "Neplatné přihlašovací údaje", "WARN")
@@ -1396,6 +1582,7 @@ def overview_route(username: str, password: str, target_owner: str = None):
     return render_overview(username, password, view_owner)
 
 def render_overview(username: str, password: str, view_owner: str) -> str:
+    cfg = get_instance_config()
     all_rows = supabase.table("nxt_files").select("*").execute().data or []
     active_files = [f for f in all_rows if not f.get("is_deleted") and not is_system_record(f)]
     user_files = [f for f in active_files if f.get("owner") == view_owner]
@@ -1403,8 +1590,11 @@ def render_overview(username: str, password: str, view_owner: str) -> str:
     total_used = sum(int(f.get("size", 0)) for f in user_files)
     global_used = sum(int(f.get("size", 0)) for f in active_files)
     quota_limit = get_user_quota_bytes(view_owner)
+    if quota_limit <= 0 and int(cfg.get("quota_gb", 0)) > 0:
+        quota_limit = int(cfg["quota_gb"]) * (1024 ** 3)
+
     pools = get_storage_pools()
-    total_pool_gb = sum(int(p.get("quota_gb", 300)) for p in pools)
+    total_pool_gb = int(cfg.get("quota_gb", 300)) if cfg.get("edition") in ("basic", "pro", "business") else sum(int(p.get("quota_gb", 300)) for p in pools)
     raid_folders = get_raid1_folders(view_owner)
     pages = get_user_vaultpages(view_owner)
 
@@ -1434,7 +1624,7 @@ def render_overview(username: str, password: str, view_owner: str) -> str:
             <div class="kpi-sub">{quota_label} • {len(user_files)} souborů</div>
         </div>
         <div class="kpi-card">
-            <div class="kpi-label"><span>Cloud Multi-Pool (7 TB)</span>{svg("server")}</div>
+            <div class="kpi-label"><span>Kapacita instance ({html.escape(cfg.get('plan_label', 'APEX'))})</span>{svg("server")}</div>
             <div class="kpi-value">{total_pool_gb} GB</div>
             <div class="kpi-sub">RAID-1 složky: {len(raid_folders)} | Pooly: {len(pools)}</div>
         </div>
@@ -1452,7 +1642,7 @@ def render_overview(username: str, password: str, view_owner: str) -> str:
 
     <div class="grid-2">
         <div class="panel">
-            <div class="panel-header"><h2 class="panel-title">{svg("database")} Alokace 7 TB Cloud Storage Poolů</h2><span class="mono">{pct_pool:.2f}%</span></div>
+            <div class="panel-header"><h2 class="panel-title">{svg("database")} Alokace Cloud Storage Poolů</h2><span class="mono">{pct_pool:.2f}%</span></div>
             <div class="progress-track" style="margin-bottom:10px;"><div class="progress-fill" style="width:{pct_pool}%;"></div></div>
             <div style="display:flex; justify-content:space-between; font-size:12px; color:var(--text-muted);">
                 <span>Globálně uloženo: {format_bytes(global_used)}</span>
@@ -1829,7 +2019,6 @@ def render_files_view(
         <a href="/files?{q_params}&trash={'false' if show_trash else 'true'}" class="btn btn-secondary btn-sm">{'Zpět do souborů' if show_trash else 'Koš'}</a>
     </div>"""
 
-    # REŽIM DUAL-PANE COMMANDER
     if mode == "dual" and not show_trash:
         left_files = [f for f in raw_rows if not f.get("is_deleted") and not is_system_record(f) and f.get("folder", "/") == current_folder]
         right_files = [f for f in raw_rows if not f.get("is_deleted") and not is_system_record(f) and f.get("folder", "/") == right_folder]
@@ -2898,7 +3087,7 @@ def url_leecher_view(username: str, password: str, target_owner: str = None, msg
             <h2 class="panel-title">{svg("download_cloud")} Server-Side URL Cloud Stahovač (Leecher)</h2>
             <span class="badge badge-cyan">CLOUD-TO-CLOUD TRANSFER</span>
         </div>
-        <p style="color:var(--text-muted); margin-top:0;">Vložte přímý odkaz (URL) na soubor z internetu. Server jej stáhne přímo do vašeho 7 TB VaultGrid cloudu bez zatížení vašeho připojení.</p>
+        <p style="color:var(--text-muted); margin-top:0;">Vložte přímý odkaz (URL) na soubor z internetu. Server jej stáhne přímo do vašeho VaultGrid cloudu bez zatížení vašeho připojení.</p>
         <form action="/url-leecher/fetch" method="POST">
             <input type="hidden" name="username" value="{html.escape(username)}">
             <input type="hidden" name="password" value="{html.escape(password)}">
@@ -4016,6 +4205,7 @@ def users_quotas_view(username: str, password: str, target_owner: str = None, ms
         return login_page()
     is_admin = (user["role"] == "admin")
     view_owner = target_owner if (is_admin and target_owner) else username
+    cfg = get_instance_config()
 
     users_data = supabase.table("nxt_users").select("id, username, role").execute().data or []
     all_files = supabase.table("nxt_files").select("owner, size, is_deleted, storage_provider, filename").eq("is_deleted", False).execute().data or []
@@ -4049,7 +4239,7 @@ def users_quotas_view(username: str, password: str, target_owner: str = None, ms
     if is_admin:
         create_user_panel = f"""
         <div class="panel">
-            <div class="panel-header"><h2 class="panel-title">Vytvořit nový uživatelský účet</h2></div>
+            <div class="panel-header"><h2 class="panel-title">Vytvořit nový uživatelský účet ({len(users_data)} / {cfg.get('max_users', 999999)})</h2></div>
             <form action="/admin/add-user" method="POST" class="form-row">
                 <input type="hidden" name="username" value="{html.escape(username)}">
                 <input type="hidden" name="password" value="{html.escape(password)}">
@@ -4090,6 +4280,10 @@ def admin_add_user(username: str = Form(...), password: str = Form(...), new_use
     user = verify_user(username, password)
     if not (user and user["role"] == "admin"):
         return login_page()
+    cfg = get_instance_config()
+    existing_users = supabase.table("nxt_users").select("id").execute().data or []
+    if len(existing_users) >= int(cfg.get("max_users", 999999)):
+        return users_quotas_view(username, password, username, f"Limit tarifu {cfg.get('plan_label')}: maximálně {cfg.get('max_users')} uživatelů.")
     supabase.table("nxt_users").insert({"username": new_username.strip(), "password": new_password, "role": new_role}).execute()
     log_audit(username, "USER_CREATED", f"Vytvořen nový účet {new_username.strip()} ({new_role})", "INFO")
     return users_quotas_view(username, password, username, f"Účet {new_username.strip()} byl vytvořen.")
@@ -4231,7 +4425,7 @@ def maintenance_verify_integrity(username: str = Form(...), password: str = Form
     return maintenance_view(username, password, view_owner, rep)
 
 # ==============================================================================
-# 15. VAULTCHAT, VAULTUPDATE OTA STUDIO, ROOT KONZOLE & ZÁKLADNÍ CRUD ENDPOINTY
+# 15. VAULTCHAT, VAULTUPDATE OTA STUDIO & ZÁKLADNÍ CRUD ENDPOINTY
 # ==============================================================================
 @app.get("/vaultchat", response_class=HTMLResponse)
 def vaultchat_view(username: str, password: str, target_owner: str = None):
@@ -4369,7 +4563,6 @@ async def ota_app_handler(module_name: str, request: Request):
     exec(LOADED_OTA_MODULES[module_name]["code"], ns)
     return ns["render"](username, password, view_owner, supabase, params)
 
-# ZÁKLADNÍ CRUD ENDPOINTY PRO SPRÁVCE SOUBORŮ
 @app.get("/new-file", response_class=HTMLResponse)
 def new_file_redirect(request: Request, username: str, password: str, target_owner: str = None, folder: str = "/Projekty/MujWeb"):
     return vaultpages_view(request, username, password, target_owner, project_folder=folder, skip_intro=1)
@@ -4525,8 +4718,211 @@ def share_file_public(id: int):
     <a href="{html.escape(safe_dl)}" download="{html.escape(rec['filename'])}" class="btn">Stáhnout soubor</a></div></body></html>"""
 
 # ==============================================================================
-# 16. ROOT KONZOLE (SSH / CLI PRO SPRÁVCE)
+# 16. ROOT KONZOLE (SSH / CLI PRO SPRÁVCE), NXT SCHOOL HUB & FLEET ADMIN
 # ==============================================================================
+@app.get("/nxt-school", response_class=HTMLResponse)
+def nxt_school_hub_view(username: str, password: str, target_owner: str = None, msg: str = ""):
+    user = verify_user(username, password)
+    if not user:
+        return login_page()
+    view_owner = target_owner if (user["role"] == "admin" and target_owner) else username
+    q_params = f"username={urllib.parse.quote(username)}&password={urllib.parse.quote(password)}&target_owner={urllib.parse.quote(view_owner)}"
+
+    class_rows_db = supabase.table("nxt_files").select("*").eq("storage_provider", "vault_nxt_class").eq("is_deleted", False).execute().data or []
+    classes_html = ""
+    for r in class_rows_db:
+        try:
+            d = json.loads(r.get("file_url") or "{}")
+            cname = d.get("class_name", "Třída")
+            subj = d.get("subject", "Informatika")
+            mat_folder = f"/NXT/Tridy/{cname}/Materialy"
+            inbox_folder = f"/NXT/Tridy/{cname}/Odevzdavarna"
+            classes_html += f"""
+            <tr>
+                <td><strong>{html.escape(cname)}</strong></td>
+                <td>{html.escape(subj)}</td>
+                <td class="mono"><a href="/files?{q_params}&folder={urllib.parse.quote(mat_folder)}" class="link-action">{html.escape(mat_folder)}</a></td>
+                <td class="mono"><a href="/files?{q_params}&folder={urllib.parse.quote(inbox_folder)}" class="link-action">{html.escape(inbox_folder)}</a></td>
+                <td><a href="/vaultdrop?{q_params}" class="link-action">Odevzdávací odkaz</a></td>
+            </tr>"""
+        except Exception:
+            pass
+    if not classes_html:
+        classes_html = "<tr><td colspan='5' style='text-align:center; color:var(--text-muted);'>Zatím nejsou synchronizovány žádné třídy ze systému NXT.</td></tr>"
+
+    alert_html = f'<div class="alert-bar ok">{html.escape(msg)}</div>' if msg else ""
+    body = f"""
+    {alert_html}
+    <div class="panel">
+        <div class="panel-header">
+            <h2 class="panel-title">{svg("users")} NXT School Connector — Třídy, materiály a odevzdávárny úkolů</h2>
+            <span class="badge badge-ok">NXT SSO AKTIVNÍ</span>
+        </div>
+        <p style="color:var(--text-muted); margin-top:0;">Synchronizujte třídy ze školního systému <strong>NXT</strong> a automaticky vytvořte složky pro výukové materiály, odevzdávání úkolů i žákovské weby ve <strong>VaultPages</strong>.</p>
+        <form action="/nxt-school/sync-class" method="POST" class="form-row">
+            <input type="hidden" name="username" value="{html.escape(username)}">
+            <input type="hidden" name="password" value="{html.escape(password)}">
+            <input type="hidden" name="target_owner" value="{html.escape(view_owner)}">
+            <input type="text" name="class_name" placeholder="Název třídy (např. 8.B)" required style="width:180px;">
+            <input type="text" name="subject" value="Informatika" placeholder="Předmět..." style="width:200px;">
+            <button type="submit" class="btn">Synchronizovat třídu & vytvořit složky</button>
+        </form>
+    </div>
+
+    <div class="panel">
+        <div class="panel-header"><h2 class="panel-title">Aktivní školní třídy ({len(class_rows_db)})</h2></div>
+        <div class="table-wrap">
+            <table><thead><tr><th>Třída</th><th>Předmět</th><th>Materiály</th><th>Odevzdávárna</th><th>Sdílení</th></tr></thead><tbody>{classes_html}</tbody></table>
+        </div>
+    </div>"""
+    return render_shell("NXT School Hub", "nxthub", username, password, view_owner, body)
+
+@app.post("/nxt-school/sync-class", response_class=HTMLResponse)
+def nxt_school_sync_class(username: str = Form(...), password: str = Form(...), target_owner: str = Form(None), class_name: str = Form(...), subject: str = Form("Informatika")):
+    user = verify_user(username, password)
+    if not user:
+        return login_page()
+    view_owner = target_owner if (user["role"] == "admin" and target_owner) else username
+    clean_class = class_name.strip().replace("/", "")
+    mat_folder = f"/NXT/Tridy/{clean_class}/Materialy"
+    inbox_folder = f"/NXT/Tridy/{clean_class}/Odevzdavarna"
+
+    for fld, label in [(mat_folder, "Materialy"), (inbox_folder, "Odevzdavarna")]:
+        supabase.table("nxt_files").insert({
+            "owner": view_owner, "filename": f".slozkové_meta_{label}", "storage_provider": "system",
+            "file_url": "#", "folder": fld, "size": 0, "is_deleted": False
+        }).execute()
+
+    meta = json.dumps({"class_name": clean_class, "subject": subject.strip()}, ensure_ascii=False)
+    supabase.table("nxt_files").insert({
+        "owner": view_owner, "filename": clean_class, "storage_provider": "vault_nxt_class",
+        "file_url": meta, "folder": "/_nxt_classes", "size": 0, "is_deleted": False
+    }).execute()
+    log_audit(username, "NXT_CLASS_SYNCED", f"Synchronizována třída {clean_class} ({subject.strip()})", "INFO")
+    return nxt_school_hub_view(username, password, view_owner, f"Třída {clean_class} byla synchronizována a složky byly vytvořeny.")
+
+@app.get("/fleet-admin", response_class=HTMLResponse)
+def fleet_admin_view(username: str, password: str, target_owner: str = None, msg: str = ""):
+    user = verify_user(username, password)
+    if not (user and username == "admin"):
+        return login_page()
+    view_owner = target_owner or username
+    cfg = get_instance_config()
+
+    def chk(key: str) -> str:
+        return "checked" if cfg.get(key) else ""
+
+    alert_html = f'<div class="alert-bar ok">{html.escape(msg)}</div>' if msg else ""
+    body = f"""
+    {alert_html}
+    <div class="panel">
+        <div class="panel-header">
+            <h2 class="panel-title">{svg("server")} VaultGrid Fleet Control — Co-Branding & Feature Flags</h2>
+            <span class="badge badge-ok">TARIF: {html.escape(cfg.get('plan_label', 'ULTIMATE'))}</span>
+        </div>
+        <p style="color:var(--text-muted); margin-top:0;">Ovládejte název instance, tarif, kvótu a zapnuté moduly této cloudové jednotky bez nutnosti přepisovat proměnné na serveru.</p>
+        <form action="/fleet-admin/save-local" method="POST">
+            <input type="hidden" name="username" value="{html.escape(username)}">
+            <input type="hidden" name="password" value="{html.escape(password)}">
+            <div class="grid-2" style="margin-bottom:14px;">
+                <div>
+                    <label style="font-size:12px; color:var(--text-muted);">Název cloudu (např. Apeko Cloud)</label>
+                    <input type="text" name="instance_name" value="{html.escape(cfg.get('instance_name', 'VaultGrid Cloud'))}" required>
+                </div>
+                <div>
+                    <label style="font-size:12px; color:var(--text-muted);">Tarifní šablona</label>
+                    <select name="edition">
+                        <option value="basic" {"selected" if cfg.get("edition")=="basic" else ""}>BASIC (5 GB)</option>
+                        <option value="pro" {"selected" if cfg.get("edition")=="pro" else ""}>PRO (300 GB)</option>
+                        <option value="business" {"selected" if cfg.get("edition")=="business" else ""}>BUSINESS (1 000 GB)</option>
+                        <option value="ultimate" {"selected" if cfg.get("edition")=="ultimate" else ""}>ULTIMATE (7 000 GB)</option>
+                        <option value="nxt_school" {"selected" if cfg.get("edition")=="nxt_school" else ""}>NXT SCHOOL (7 000 GB + NXT)</option>
+                    </select>
+                </div>
+            </div>
+
+            <div class="grid-2" style="margin-bottom:16px;">
+                <div>
+                    <label style="font-size:12px; color:var(--text-muted);">Kapacita úložiště (GB)</label>
+                    <input type="number" name="quota_gb" value="{int(cfg.get('quota_gb', 300))}" min="1" max="50000">
+                </div>
+                <div>
+                    <label style="font-size:12px; color:var(--text-muted);">Max. počet uživatelů</label>
+                    <input type="number" name="max_users" value="{int(cfg.get('max_users', 20))}" min="1" max="999999">
+                </div>
+            </div>
+
+            <div class="grid-2" style="margin-bottom:16px; padding:14px; background:var(--bg-app); border:1px solid var(--border); border-radius:10px;">
+                <label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="webdav" value="1" {chk('webdav')}> Síťový disk Z:\\ (WebDAV)</label>
+                <label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="raid1" value="1" {chk('raid1')}> Cloud RAID-1 Zrcadlení</label>
+                <label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="vaultpages" value="1" {chk('vaultpages')}> VaultPages Webhosting & IDE</label>
+                <label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="python_runtime" value="1" {chk('python_runtime')}> Python Runtime & REST API</label>
+                <label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="media_center" value="1" {chk('media_center')}> VaultFlix & VaultBeats</label>
+                <label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="vaultcrypt" value="1" {chk('vaultcrypt')}> VaultCrypt AES-256</label>
+                <label style="display:flex; align-items:center; gap:8px;"><input type="checkbox" name="nxt_school" value="1" {chk('nxt_school')}> NXT School Connector (SSO)</label>
+                <label style="display:flex; align-items:center; gap:8px; color:#fbbf24;"><input type="checkbox" name="suspended" value="1" {chk('suspended')}> Pozastavit instanci (neuhrazeno)</label>
+            </div>
+
+            <div class="form-row">
+                <input type="text" name="custom_message" value="{html.escape(cfg.get('custom_message', ''))}" placeholder="Volitelná zpráva při pozastavení..." style="flex:1;">
+                <button type="submit" class="btn">{svg("save")} Uložit konfiguraci instance</button>
+            </div>
+        </form>
+    </div>"""
+    return render_shell("VaultGrid Fleet Control", "fleet", username, password, view_owner, body)
+
+@app.post("/fleet-admin/save-local", response_class=HTMLResponse)
+def fleet_admin_save_local(
+    username: str = Form(...),
+    password: str = Form(...),
+    instance_name: str = Form(...),
+    edition: str = Form("ultimate"),
+    quota_gb: int = Form(300),
+    max_users: int = Form(20),
+    webdav: str = Form(""),
+    raid1: str = Form(""),
+    vaultpages: str = Form(""),
+    python_runtime: str = Form(""),
+    media_center: str = Form(""),
+    vaultcrypt: str = Form(""),
+    nxt_school: str = Form(""),
+    suspended: str = Form(""),
+    custom_message: str = Form("")
+):
+    user = verify_user(username, password)
+    if not (user and username == "admin"):
+        return login_page()
+
+    payload = {
+        "instance_name": instance_name.strip() or "VaultGrid Cloud",
+        "edition": edition.strip().lower(),
+        "plan_label": PLAN_PRESETS.get(edition.strip().lower(), {}).get("label", "CUSTOM"),
+        "quota_gb": int(quota_gb),
+        "max_users": int(max_users),
+        "webdav": webdav == "1",
+        "raid1": raid1 == "1",
+        "vaultpages": vaultpages == "1",
+        "python_runtime": python_runtime == "1",
+        "media_center": media_center == "1",
+        "vaultcrypt": vaultcrypt == "1",
+        "nxt_school": nxt_school == "1",
+        "suspended": suspended == "1",
+        "custom_message": custom_message.strip(),
+        "custom_override": True,
+    }
+    supabase.table("nxt_files").delete().eq("storage_provider", "vault_fleet_node").eq("filename", ".vault_instance_cfg").execute()
+    supabase.table("nxt_files").insert({
+        "owner": "system",
+        "filename": ".vault_instance_cfg",
+        "storage_provider": "vault_fleet_node",
+        "file_url": json.dumps(payload, ensure_ascii=False),
+        "folder": "/_fleet",
+        "size": 0,
+        "is_deleted": False
+    }).execute()
+    log_audit(username, "FLEET_CONFIG_UPDATED", f"Uložena konfigurace instance '{payload['instance_name']}' ({payload['plan_label']})", "INFO")
+    return fleet_admin_view(username, password, username, "Konfigurace instance byla uložena a okamžitě aktivována.")
+
 def terminal_view(username: str, current_folder: str, history: str) -> str:
     return f"""<!DOCTYPE html><html lang="cs"><head><meta charset="UTF-8"><title>VaultGrid ROOT Console</title>{TERMINAL_CSS}</head>
 <body><div class="term-box"><div class="term-head"><span>VaultGrid ROOT Console // v{html.escape(get_installed_ota_version())} | Cesta: {html.escape(current_folder)}</span><a href="/" style="color:#f87171;">[ODHLÁSIT]</a></div>
