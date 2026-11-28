@@ -23,6 +23,7 @@ from typing import Optional, Dict, Any, List
 
 from fastapi import FastAPI, Request, Response, UploadFile, File, Form, HTTPException, Header
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, StreamingResponse
+from fastapi.middleware.cors import CORSMiddleware
 
 try:
     from huggingface_hub import HfApi, hf_hub_download
@@ -1119,6 +1120,12 @@ def sync_with_fleet_master() -> None:
 # 7. FASTAPI & AUTH
 # ==============================================================================
 app = FastAPI(title=f"VaultGrid OS {APP_VERSION}", version=APP_VERSION)
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["GET", "POST", "OPTIONS"],
+    allow_headers=["*"],
+)
 
 
 def _startup_background_worker() -> None:
@@ -5131,31 +5138,29 @@ async def netlify_public_provision(request: Request):
     return _provision_node_core(body.get("node_id") or f"web-{uuid.uuid4().hex[:5]}", body.get("instance_name") or "", body.get("base_url") or "", body.get("plan") or "free")
 
 
-@app.post("/api/fleet/nodes/update")
-async def fleet_node_upd(request: Request):
-    u = require_user(request)
-    if not (IS_MASTER_NODE or u.get("role") == "superadmin"):
-        raise HTTPException(status_code=403)
+@app.post("/api/public/provision")
+async def netlify_public_provision(request: Request):
+    """Endpoint pro automatické zakládání serverů z prezentačního webu na Netlify."""
+    if not IS_MASTER_NODE:
+        raise HTTPException(status_code=403, detail="Pouze Master server")
+    if NETLIFY_WEBHOOK_SECRET and not hmac.compare_digest(
+        request.headers.get("X-Netlify-Secret", "").encode("utf-8"),
+        NETLIFY_WEBHOOK_SECRET.encode("utf-8"),
+    ):
+        raise HTTPException(status_code=401, detail="Neplatný X-Netlify-Secret")
     body = await request.json()
-    nid = (body.get("node_id") or "").strip().lower()
-    node = STATE.setdefault("fleet_nodes", {}).get(nid)
-    if not node:
-        raise HTTPException(status_code=404)
-    plan = body.get("plan", node.get("plan", "free"))
-    if plan in PLANS:
-        node["plan"] = plan
-        node["quota_mb"] = PLANS[plan]["quota_mb"]
-        node["modules"] = PLANS[plan]["modules"]
-    if body.get("force_reset"):
-        node["force_reset"] = True
-        node["status"] = "setup_pending"
-    if supabase:
-        try:
-            supabase.table("fleet_nodes").upsert(node, on_conflict="node_id").execute()
-        except Exception:
-            pass
-    save_state(STATE, sync_hf=True)
-    return {"ok": True}
+    res = _provision_node_core(
+        body.get("node_id") or f"web-{uuid.uuid4().hex[:5]}",
+        body.get("instance_name") or "",
+        body.get("base_url") or "",
+        body.get("plan") or "free",
+    )
+    return {
+        "ok": True,
+        "node_id": res["node_id"],
+        "base_url": res["base_url"],
+        "render_status": res["render_status"],
+    }
 
 @app.post("/api/fleet/nodes/delete")
 async def fleet_node_del(request: Request):
