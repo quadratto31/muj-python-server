@@ -3717,7 +3717,7 @@ def raw_file_route(file_id: str, request: Request):
     if not item:
         raise HTTPException(status_code=404, detail="Soubor nenalezen")
     return _stream_file_item(item, range_header=request.headers.get("Range"))
-  @app.post("/api/files/folder")
+@app.post("/api/files/folder")
 async def vfs_mkdir(request: Request):
     u = require_user(request)
     body = await request.json()
