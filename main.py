@@ -1,4 +1,3 @@
-```python
 import os
 import io
 import re
@@ -3195,4 +3194,1855 @@ WORKSTATION_HTML = r"""<!DOCTYPE html>
 
     function renderTokens() {
       const toks = BOOT.api_tokens || [];
-      document.getElementById('tok-table-wrap').innerHTML = toks.length ? `<table><thead><tr><th>Název</th><th>Token</th><th>Správa</th></tr></thead><tbody>${toks
+      document.getElementById('tok-table-wrap').innerHTML = toks.length ? `<table><thead><tr><th>Název</th><th>Token</th><th>Správa</th></tr></thead><tbody>${toks.map(t => `<tr><td><strong>${esc(t.label)}</strong></td><td class="mono">${esc(t.masked)}</td><td><button class="btn btn-sm btn-danger" onclick="revokeToken('${esc(t.id)}')">Zneplatnit</button></td></tr>`).join('')}</tbody></table>` : '<div style="color:var(--muted);">Žádné aktivní API tokeny.</div>';
+    }
+    async function createApiToken() {
+      const r = await fetch('/api/tokens/create', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ label: document.getElementById('tok-lbl').value }) });
+      const d = await r.json();
+      const box = document.getElementById('tok-created');
+      box.style.display = 'block';
+      box.innerHTML = `<strong>Nový API token (uložte si jej):</strong> <span class="mono">${esc(d.token)}</span>`;
+      toast('API token vygenerován.'); await reloadBoot();
+    }
+    async function revokeToken(id) { await fetch('/api/tokens/revoke', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ id }) }); await reloadBoot(); }
+
+    // --- UŽIVATELÉ & KVÓTY (SUPABASE) ---
+    function renderUsersTable() {
+      document.getElementById('users-count-lbl').textContent = (BOOT.users || []).length;
+      const quotas = BOOT.user_quotas_mb || {};
+      document.getElementById('users-tbody').innerHTML = (BOOT.users || []).map(u => {
+        const r = String(u.role || 'member');
+        const qGb = quotas[u.username] ? (Number(quotas[u.username]) / 1024).toFixed(1) : '0';
+        return `<tr>
+          <td><strong>${esc(u.display_name || u.username)}</strong> <span class="mono" style="color:var(--muted);">(@${esc(u.username)})</span></td>
+          <td>${esc(u.email || '-')}</td>
+          <td><span class="pill pill-accent">${esc(r.toUpperCase())}</span></td>
+          <td class="mono" style="font-size:11.5px; color:var(--muted);">${esc(u.source || 'supabase')}</td>
+          <td><div style="display:flex; gap:5px; align-items:center;">
+            <input type="number" step="0.5" min="0" value="${qGb}" id="uq-${esc(u.username)}" style="width:76px; padding:4px 7px;">
+            <button class="btn btn-sm" onclick="setUserQuota('${esc(u.username)}')">Uložit</button>
+          </div></td>
+          <td><select style="width:auto; padding:4px 8px; font-size:12px;" onchange="changeUserRole('${esc(u.username)}', this.value)">
+            <option value="member" ${r==='member'?'selected':''}>MEMBER</option>
+            <option value="editor" ${r==='editor'?'selected':''}>EDITOR</option>
+            <option value="admin" ${r==='admin'?'selected':''}>ADMIN</option>
+            <option value="superadmin" ${r==='superadmin'?'selected':''}>SUPERADMIN</option>
+          </select></td>
+        </tr>`;
+      }).join('');
+    }
+    function openAddUserModal() {
+      openModal(`
+        <h3 style="margin:0 0 12px;">Vytvořit uživatele v Supabase</h3>
+        <input class="input" id="nu-u" placeholder="Uživatelské jméno" style="margin-bottom:9px;">
+        <input class="input" id="nu-n" placeholder="Celé jméno" style="margin-bottom:9px;">
+        <input class="input" id="nu-e" placeholder="E-mail" style="margin-bottom:9px;">
+        <input class="input" type="password" id="nu-p" placeholder="Heslo" style="margin-bottom:9px;">
+        <select id="nu-r" style="margin-bottom:14px;"><option value="member">Member</option><option value="editor">Editor</option><option value="admin">Admin</option></select>
+        <button class="btn btn-primary" onclick="submitAddUser()">Uložit do Supabase</button>
+      `);
+    }
+    async function submitAddUser() {
+      await fetch('/api/users/create', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ username: document.getElementById('nu-u').value, display_name: document.getElementById('nu-n').value, email: document.getElementById('nu-e').value, password: document.getElementById('nu-p').value, role: document.getElementById('nu-r').value }) });
+      closeModal(); toast('Uživatel uložen.'); await reloadBoot();
+    }
+    async function changeUserRole(username, role) { await fetch('/api/users/role', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ username, role }) }); toast('Role aktualizována.'); await reloadBoot(); }
+    async function setUserQuota(username) {
+      const gb = Number(document.getElementById('uq-' + username).value || 0);
+      await fetch('/api/users/quota', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ username, quota_gb: gb }) });
+      toast(`Kvóta pro ${username} uložena (${gb} GB).`); await reloadBoot();
+    }
+
+    // --- AUDIT LOG, ÚDRŽBA & VAULTCHAT ---
+    function renderAudit() {
+      document.getElementById('dash-audit').innerHTML = (BOOT.audit_logs || []).slice(0, 15).map(l => `
+        <div style="padding:7px 0; border-bottom:1px solid var(--border);">
+          <span class="pill ${l.level==='WARN'?'pill-warn':(l.level==='ALERT'?'pill-err':'pill-ok')}">${esc(l.level||'INFO')}</span>
+          <strong style="color:var(--text); margin-left:6px;">${esc(l.actor)}</strong>: ${esc(l.detail || l.action)}
+          <div class="mono" style="font-size:10.5px; opacity:0.7; margin-top:2px;">${esc(l.at)}</div>
+        </div>`).join('') || 'Žádné záznamy.';
+    }
+    function renderAuditView(lvl) {
+      const logs = (BOOT.audit_logs || []).filter(l => lvl === 'ALL' || (l.level || 'INFO') === lvl);
+      document.getElementById('audit-full-wrap').innerHTML = `<table><thead><tr><th>Čas</th><th>Úroveň</th><th>Aktér</th><th>Akce</th><th>Detail</th></tr></thead><tbody>${logs.map(l => `<tr>
+        <td class="mono">${esc(l.at)}</td>
+        <td><span class="pill ${l.level==='WARN'?'pill-warn':(l.level==='ALERT'?'pill-err':'pill-ok')}">${esc(l.level||'INFO')}</span></td>
+        <td><strong>${esc(l.actor)}</strong></td>
+        <td class="mono">${esc(l.action)}</td>
+        <td>${esc(l.detail || '')}</td>
+      </tr>`).join('')}</tbody></table>`;
+    }
+    function renderMaintenance() {
+      const trashed = (BOOT.files || []).filter(f => f.trashed);
+      const tSize = trashed.reduce((a, f) => a + Number(f.size_bytes || 0), 0);
+      document.getElementById('maint-trash-info').textContent = `Položek v koši: ${trashed.length} (${fmtBytes(tSize)})`;
+      const active = (BOOT.files || []).filter(f => !f.trashed && f.type === 'file');
+      const seen = new Set(), dups = [];
+      active.forEach(f => { const k = f.name + '|' + f.size_bytes; if (seen.has(k)) dups.push(f); else seen.add(k); });
+      document.getElementById('maint-dups-wrap').innerHTML = dups.length ? `<table><thead><tr><th>Soubor</th><th>Velikost</th><th>Akce</th></tr></thead><tbody>${dups.map(d => `<tr><td><strong>${esc(d.name)}</strong></td><td class="mono">${fmtBytes(d.size_bytes)}</td><td><button class="btn btn-sm btn-danger" onclick="trashItem('${esc(d.id)}')">Do koše</button></td></tr>`).join('')}</tbody></table>` : '<div style="color:var(--muted);">Nebyly nalezeny žádné duplicitní soubory.</div>';
+    }
+    async function verifyIntegrity() {
+      const r = await fetch('/api/maintenance/verify-integrity', { method: 'POST' });
+      const d = await r.json();
+      toast(`Ověřeno ${d.checked} položek, poškozených odkazů: ${d.broken}.`, d.broken > 0);
+    }
+
+    function renderChat() {
+      const box = document.getElementById('chat-stream');
+      const me = (BOOT.user || {}).username || '';
+      const msgs = BOOT.chat_messages || [];
+      box.innerHTML = msgs.map(m => `<div class="chat-msg ${m.sender===me?'mine':''}"><div style="font-size:11px; color:var(--muted); margin-bottom:2px;"><strong>${esc(m.sender)}</strong> • <span class="mono">${esc(m.at||'')}</span></div><div>${esc(m.text)}</div></div>`).join('') || '<div style="color:var(--muted); margin:auto;">Žádné zprávy.</div>';
+      box.scrollTop = box.scrollHeight;
+    }
+    async function sendChat() {
+      const inp = document.getElementById('chat-in');
+      const txt = inp.value.trim(); if (!txt) return;
+      inp.value = '';
+      await fetch('/api/chat/send', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ text: txt }) });
+      await reloadBoot();
+    }
+
+    // --- ROOT KONZOLE ---
+    function cliKey(e) {
+      const inp = document.getElementById('cli-in');
+      if (e.key === 'Enter') { runCli(); return; }
+      if (e.key === 'ArrowUp' && cliHistory.length) { e.preventDefault(); cliHistIdx = Math.min(cliHistory.length - 1, cliHistIdx + 1); inp.value = cliHistory[cliHistIdx]; }
+      else if (e.key === 'ArrowDown') { e.preventDefault(); cliHistIdx = Math.max(-1, cliHistIdx - 1); inp.value = cliHistIdx >= 0 ? cliHistory[cliHistIdx] : ''; }
+    }
+    async function runCli() {
+      const inp = document.getElementById('cli-in');
+      const out = document.getElementById('cli-out');
+      const cmd = inp.value.trim(); if (!cmd) return;
+      cliHistory.unshift(cmd); cliHistIdx = -1; inp.value = '';
+      if (cmd.toLowerCase() === 'clear') { out.textContent = ''; return; }
+      out.textContent += `root@${BOOT.config.node_id}:~# ${cmd}\n`;
+      const r = await fetch('/api/cli/exec', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ command: cmd, current_folder: curFolder }) });
+      const d = await r.json();
+      out.textContent += (d.output || '') + '\n\n';
+      out.scrollTop = out.scrollHeight;
+      if (d.mutated) await reloadBoot();
+    }
+
+    // --- TARIFY & UNIFI FLEET CONTROL ---
+    function renderPlans() {
+      const cur = BOOT.config.plan;
+      document.getElementById('plans-grid').innerHTML = Object.values(BOOT.plans || {}).map(p => `
+        <div class="kpi-card" style="${p.id===cur?'border-color:var(--accent);':''}">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <strong>${esc(p.name)}</strong>
+            ${p.id===cur?'<span class="pill pill-ok">AKTIVNÍ</span>':`<span class="pill">${esc(p.price_label)}</span>`}
+          </div>
+          <div style="font-size:13px; color:var(--accent); margin:8px 0;">${Math.round(p.quota_mb/1024)} GB • až ${p.max_users} uživatelů</div>
+          <div style="font-size:12px; color:var(--muted); margin-bottom:12px;">Moduly: ${esc((p.modules||[]).join(', '))}</div>
+          ${p.id!==cur?`<button class="btn btn-sm" onclick="reqUpgrade('${esc(p.id)}')">Požádat o tarif</button>`:''}
+        </div>`).join('');
+    }
+    async function reqUpgrade(plan) {
+      await fetch('/api/subscription/request-upgrade', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ requested_plan: plan }) });
+      toast('Požadavek na změnu tarifu odeslán.'); await reloadBoot();
+    }
+    function renderFleet() {
+      const g = document.getElementById('fleet-grid'); if (!g) return;
+      g.innerHTML = Object.values(BOOT.fleet_nodes || {}).map(n => `
+        <div class="kpi-card">
+          <div style="display:flex; justify-content:space-between; align-items:center;">
+            <div><strong>${esc(n.instance_name)}</strong><div class="mono" style="font-size:11px; color:var(--muted);">ID: ${esc(n.node_id)} • OTA: ${esc(n.ota_version||'30.0')}</div></div>
+            <span class="pill pill-ok">${esc(String(n.status||'online').toUpperCase())}</span>
+          </div>
+          <div style="margin-top:10px; font-size:12.5px;">
+            <div>Tarif: <strong>${esc(String(n.plan||'free').toUpperCase())}</strong> • Úložiště: ${n.storage_used_mb||0} / ${n.quota_mb||2048} MB</div>
+            <div class="meter"><div class="meter-bar" style="width:${Math.min(100, Math.max(4, ((n.storage_used_mb||0)/(n.quota_mb||2048))*100))}%"></div></div>
+            <div style="color:var(--muted);">Uživatelé: ${n.users_count||1} • Soubory: ${n.files_count||0}</div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:10px;">
+            <select style="width:auto; padding:5px 9px; font-size:12px;" onchange="updateNode('${esc(n.node_id)}', this.value, false)">
+              ${Object.keys(BOOT.plans || {}).map(k => `<option value="${esc(k)}" ${k===n.plan?'selected':''}>${esc(k.toUpperCase())}</option>`).join('')}
+            </select>
+            ${n.base_url ? `<a class="btn btn-sm" href="${esc(n.base_url)}" target="_blank">Otevřít</a>` : ''}
+            ${n.node_id !== 'master' ? `<button class="btn btn-sm btn-danger" onclick="updateNode('${esc(n.node_id)}','${esc(n.plan)}',true)">Reset průvodce</button>` : ''}
+          </div>
+        </div>`).join('');
+      document.getElementById('fleet-orders').innerHTML = (BOOT.fleet_orders||[]).length ? BOOT.fleet_orders.map(o => `
+        <div style="padding:7px 0; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
+          <span>Uzel <strong>${esc(o.node_id)}</strong> -> <strong>${esc(String(o.requested_plan||'pro').toUpperCase())}</strong></span>
+          <button class="btn btn-sm btn-primary" onclick="resolveOrder('${esc(o.id)}','${esc(o.node_id)}','${esc(o.requested_plan)}')">Schválit</button>
+        </div>`).join('') : 'Žádné nevyřízené požadavky.';
+      document.getElementById('fleet-errors').innerHTML = (BOOT.fleet_errors||[]).length ? BOOT.fleet_errors.slice(0, 8).map(e => `
+        <div style="padding:6px 0; border-bottom:1px solid var(--border); font-size:12px;"><strong style="color:#fca5a5;">[${esc(e.node_id)}]</strong> ${esc(e.path)}: ${esc(e.message)}</div>`).join('') : 'Systém běží bez chyb.';
+    }
+    function openProvisionModal() {
+      openModal(`
+        <h3 style="margin:0 0 8px;">Průvodce nasazením nového klientského serveru</h3>
+        <p style="font-size:12.5px; color:var(--muted);">Založí izolovaný uzel ve Fleet Control, vygeneruje ENV proměnné pro Render a po prvním otevření se zákazníkovi spustí kompletní OOBE průvodce (/setup).</p>
+        <div style="margin-bottom:9px;"><label style="font-size:12px;">NODE_ID (unikátní identifikátor uzlu)</label><input class="input" id="pn-id" placeholder="apeko"></div>
+        <div style="margin-bottom:9px;"><label style="font-size:12px;">Název instance zákazníka</label><input class="input" id="pn-name" placeholder="Apsko Cloud"></div>
+        <div style="margin-bottom:9px;"><label style="font-size:12px;">Cílová URL na Renderu</label><input class="input" id="pn-url" placeholder="https://apeko.onrender.com"></div>
+        <div style="margin-bottom:14px;"><label style="font-size:12px;">Počáteční tarif</label>
+          <select id="pn-plan"><option value="free">Starter Free</option><option value="pro">Pro Workstation</option><option value="business">Business Cloud</option><option value="nxt_school">NXT School</option><option value="enterprise">Enterprise APEX</option></select>
+        </div>
+        <button class="btn btn-primary" onclick="submitProvision()">Založit server & Vygenerovat ENV</button>
+        <pre id="pn-out" class="mono" style="display:none; margin-top:12px; padding:12px; border-radius:10px; background:var(--bg-app); border:1px solid var(--border); font-size:12px; overflow-x:auto;"></pre>
+      `);
+    }
+    async function submitProvision() {
+      const r = await fetch('/api/fleet/nodes/provision', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ node_id: document.getElementById('pn-id').value, instance_name: document.getElementById('pn-name').value, base_url: document.getElementById('pn-url').value, plan: document.getElementById('pn-plan').value }) });
+      const d = await r.json();
+      const out = document.getElementById('pn-out'); out.style.display = 'block'; out.textContent = d.env_block;
+      toast('Server zaregistrován ve Fleet Control.'); await reloadBoot();
+    }
+    async function updateNode(node_id, plan, force_reset) { await fetch('/api/fleet/nodes/update', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ node_id, plan, force_reset }) }); toast('Uzel aktualizován.'); await reloadBoot(); }
+    async function resolveOrder(order_id, node_id, plan) { await fetch('/api/fleet/orders/resolve', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ order_id, node_id, plan }) }); toast('Tarif schválen.'); await reloadBoot(); }
+
+    function openOtaModal() {
+      openModal(`<h3 style="margin:0 0 8px;">Vydat OTA aktualizaci</h3><input class="input" id="ota-v" value="30.0.1-apex" style="margin-bottom:10px;"><textarea class="input" id="ota-c" rows="3" style="margin-bottom:14px;">Aktualizace systému VaultGrid OS.</textarea><button class="btn btn-primary" onclick="publishOta()">Publikovat OTA</button>`);
+    }
+    async function publishOta() { await fetch('/api/ota/publish', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ version: document.getElementById('ota-v').value, changelog: document.getElementById('ota-c').value }) }); closeModal(); toast('OTA publikováno.'); await reloadBoot(); }
+    async function syncOta() { const r = await fetch('/api/ota/sync', { method: 'POST' }); const d = await r.json(); toast('OTA synchronizováno: ' + d.ota_version); await reloadBoot(); }
+
+    async function saveProfile() {
+      await fetch('/api/account/update', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ display_name: document.getElementById('set-name').value, language: document.getElementById('set-lang').value, theme: document.getElementById('set-theme').value, pin: document.getElementById('set-pin').value }) });
+      toast('Nastavení uloženo.'); await reloadBoot();
+    }
+    function openResetConfirmModal() {
+      openModal(`<h3 style="margin:0 0 8px; color:#fca5a5;">Spustit průvodce prvním nastavením?</h3><p style="font-size:13px; color:var(--muted); margin-bottom:16px;">Instance přejde do režimu /setup.</p><div style="display:flex; gap:10px; justify-content:flex-end;"><button class="btn" onclick="closeModal()">Zrušit</button><button class="btn btn-danger" onclick="resetWizard()">Potvrdit a spustit /setup</button></div>`);
+    }
+    async function resetWizard() { const r = await fetch('/api/account/factory-reset', { method: 'POST' }); if (r.ok) window.location.href = '/setup'; }
+
+    function openSpotlight() {
+      openModal(`<h3 style="margin:0 0 12px;">Spotlight Command Palette (Ctrl + K)</h3><div style="display:grid; gap:8px;">
+        <button class="btn" onclick="closeModal(); goView('dashboard');">Dashboard (Přehled systému)</button>
+        <button class="btn" onclick="closeModal(); goView('files');">Správce souborů (VFS & 50GB Chunked)</button>
+        <button class="btn" onclick="closeModal(); goView('pools');">Storage Pools & Cloud RAID-1</button>
+        <button class="btn" onclick="closeModal(); goView('warpdrop');">WarpDrop P2P (Mobil ↔ PC)</button>
+        <button class="btn" onclick="closeModal(); goView('studio');">Code & Live Web Studio</button>
+        <button class="btn" onclick="closeModal(); goView('terminal');">Root Konzole</button>
+      </div>`);
+    }
+    document.addEventListener('keydown', e => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); openSpotlight(); } });
+    function openModal(h) { document.getElementById('modal-body').innerHTML = h; document.getElementById('modal-bg').classList.add('open'); }
+    function closeModal() { document.getElementById('modal-bg').classList.remove('open'); }
+    async function reloadBoot() { const r = await fetch('/api/bootstrap'); if (r.ok) { BOOT = await r.json(); renderAll(); } }
+    async function logout() { await fetch('/api/auth/logout', { method: 'POST' }); window.location.href = '/'; }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      renderAll();
+      const params = new URLSearchParams(window.location.search);
+      const wpPin = params.get('warpdrop_pin');
+      if (wpPin) {
+        goView('warpdrop');
+        document.getElementById('p2p-rx-pin').value = wpPin;
+      }
+    });
+  </script>
+</body>
+</html>
+"""
+
+# ==============================================================================
+# 12. HTTP ROUTES & KOMPLETNÍ REST API
+# ==============================================================================
+def build_bootstrap(user: Dict[str, Any]) -> Dict[str, Any]:
+    sync_with_fleet_master()
+    all_users = sb_list_users()
+    safe_users = [{k: v for k, v in u.items() if k != "password_hash"} for u in all_users]
+    visible_files = [f for f in STATE.get("files", []) if can_access_item(user, f)]
+    safe_tokens = [
+        {"id": t["id"], "label": t["label"], "masked": t["token"][:10] + "..." + t["token"][-4:], "created_at": t["created_at"]}
+        for t in STATE.get("api_tokens", [])
+        if t.get("owner") == user["username"] or user.get("role") in ("admin", "superadmin")
+    ]
+    return {
+        "config": STATE["config"],
+        "user": {k: v for k, v in user.items() if k != "password_hash"},
+        "supabase_connected": bool(supabase),
+        "hf_connected": bool(hf_api),
+        "hf_repo": HF_STORAGE_POOL[0],
+        "cold_hydration": COLD_HYDRATION_STATUS,
+        "storage_used_bytes": get_storage_used_bytes(),
+        "plans": PLANS,
+        "i18n": I18N,
+        "files": visible_files,
+        "storage_pools": STATE.get("storage_pools", []),
+        "raid1_folders": STATE.get("raid1_folders", []),
+        "vault_drops": STATE.get("vault_drops", []),
+        "backup_profiles": STATE.get("backup_profiles", []),
+        "backup_snapshots": STATE.get("backup_snapshots", []),
+        "vault_rules": STATE.get("vault_rules", []),
+        "api_tokens": safe_tokens,
+        "leecher_logs": STATE.get("leecher_logs", [])[:30],
+        "watch_progress": STATE.get("watch_progress", {}),
+        "chat_messages": STATE.get("chat_messages", [])[-60:],
+        "users": safe_users,
+        "user_quotas_mb": STATE.get("user_quotas_mb", {}),
+        "audit_logs": STATE.get("audit_logs", [])[:80],
+        "fleet_nodes": STATE.get("fleet_nodes", {}) if (IS_MASTER_NODE or user.get("role") == "superadmin") else {},
+        "fleet_orders": STATE.get("fleet_orders", []) if (IS_MASTER_NODE or user.get("role") == "superadmin") else [],
+        "fleet_errors": STATE.get("fleet_errors", []) if (IS_MASTER_NODE or user.get("role") == "superadmin") else [],
+    }
+
+
+@app.get("/health")
+def health():
+    cached = 0
+    try:
+        cached = len(os.listdir(LOCAL_BLOB_DIR))
+    except Exception:
+        pass
+    return {
+        "status": "ok", "node_id": NODE_ID, "version": APP_VERSION,
+        "uptime_sec": round(time.time() - BOOT_TS, 1),
+        "supabase": bool(supabase), "huggingface": bool(hf_api),
+        "cold_hydration": COLD_HYDRATION_STATUS, "blobs_cached": cached,
+    }
+
+
+@app.get("/", response_class=HTMLResponse)
+def index_route(request: Request):
+    if not IS_MASTER_NODE and not STATE["config"].get("setup_completed", False):
+        return RedirectResponse(url="/setup", status_code=302)
+
+    user = current_user(request)
+    if not user:
+        page = (
+            LOGIN_HTML
+            .replace("__CSS__", UNIFIED_CSS)
+            .replace("__THEME__", html.escape(STATE["config"].get("theme", "dark")))
+            .replace("__BRAND_MAIN__", html.escape(STATE["config"].get("instance_name", DEFAULT_INSTANCE_NAME)))
+            .replace("__BRAND_SUB__", html.escape(STATE["config"].get("edition_tag", DEFAULT_EDITION_TAG)))
+            .replace("__NODE_ID__", html.escape(NODE_ID))
+        )
+        return HTMLResponse(page)
+
+    boot = build_bootstrap(user)
+    origin = str(request.base_url).rstrip("/")
+    page = (
+        WORKSTATION_HTML
+        .replace("__CSS__", UNIFIED_CSS)
+        .replace("__THEME__", html.escape(user.get("theme") or STATE["config"].get("theme", "dark")))
+        .replace("__BRAND_MAIN__", html.escape(STATE["config"].get("instance_name", DEFAULT_INSTANCE_NAME)))
+        .replace("__BRAND_SUB__", html.escape(STATE["config"].get("edition_tag", DEFAULT_EDITION_TAG)))
+        .replace("__NODE_ID__", html.escape(NODE_ID))
+        .replace("__ORIGIN__", html.escape(origin))
+        .replace("__BOOTSTRAP_JSON__", safe_json_for_html(boot))
+    )
+    return HTMLResponse(page)
+
+
+@app.get("/setup", response_class=HTMLResponse)
+def setup_route():
+    page = (
+        SETUP_WIZARD_HTML
+        .replace("__CSS__", UNIFIED_CSS)
+        .replace("__NODE_ID__", html.escape(NODE_ID))
+        .replace("__DEFAULT_NAME__", html.escape(STATE["config"].get("instance_name", DEFAULT_INSTANCE_NAME)))
+        .replace("__DEFAULT_EDITION__", html.escape(STATE["config"].get("edition_tag", DEFAULT_EDITION_TAG)))
+        .replace("__FLEET_MASTER__", html.escape(STATE["config"].get("fleet_master_url") or FLEET_MASTER_URL))
+        .replace("__I18N_JSON__", safe_json_for_html(I18N))
+    )
+    return HTMLResponse(page)
+
+
+@app.post("/api/setup/complete")
+async def setup_complete_api(request: Request):
+    body = await request.json()
+    lang = body.get("language", "cs") if body.get("language") in I18N else "cs"
+    plan = body.get("plan", "free") if body.get("plan") in PLANS else "free"
+
+    STATE["config"]["language"] = lang
+    STATE["config"]["instance_name"] = (body.get("instance_name") or DEFAULT_INSTANCE_NAME).strip()
+    STATE["config"]["edition_tag"] = (body.get("edition_tag") or DEFAULT_EDITION_TAG).strip()
+    STATE["config"]["theme"] = body.get("theme", "dark")
+    STATE["config"]["plan"] = plan
+    STATE["config"]["quota_mb"] = PLANS[plan]["quota_mb"]
+    STATE["config"]["modules"] = PLANS[plan]["modules"]
+    STATE["config"]["fleet_master_url"] = (body.get("fleet_master_url") or FLEET_MASTER_URL).strip().rstrip("/")
+    STATE["config"]["setup_completed"] = True
+
+    adm_user = (body.get("admin_username") or "admin").strip()
+    adm_pass = body.get("admin_password") or "admin123"
+    adm_disp = (body.get("admin_display") or "Administrátor").strip()
+    adm_pin = (body.get("admin_pin") or "1234").strip()[:4]
+    role = "superadmin" if IS_MASTER_NODE else "admin"
+
+    sb_create_user(adm_user, adm_disp, adm_pass, role=role, pin=adm_pin)
+    add_audit(adm_user, "OOBE_COMPLETE", "INFO", "Dokončen průvodce prvním spuštěním")
+    save_state(STATE, sync_hf=True)
+    sync_with_fleet_master()
+
+    resp = JSONResponse({"ok": True})
+    resp.set_cookie("vg_session", sign_session(adm_user, role), httponly=True, samesite="lax", max_age=86400 * 7)
+    return resp
+
+
+@app.post("/api/auth/login")
+async def auth_login_api(request: Request):
+    body = await request.json()
+    uname = (body.get("username") or "").strip()
+    pw = body.get("password") or ""
+    matched = sb_authenticate(uname, pw)
+    if not matched:
+        add_audit(uname or "unknown", "LOGIN_FAILED", "WARN", "Neplatné přihlašovací údaje")
+        raise HTTPException(status_code=401, detail="Neplatné přihlašovací údaje")
+
+    add_audit(matched["username"], "LOGIN_OK", "INFO", f"Přihlášení ({matched.get('source', 'supabase')})")
+    resp = JSONResponse({"ok": True})
+    resp.set_cookie("vg_session", sign_session(matched["username"], matched["role"]), httponly=True, samesite="lax", max_age=86400 * 7)
+    return resp
+
+
+@app.post("/api/auth/logout")
+def auth_logout_api():
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie("vg_session")
+    return resp
+
+
+@app.get("/api/bootstrap")
+def bootstrap_route(request: Request):
+    return build_bootstrap(require_user(request))
+
+
+# --- VFS SOUBORY, CHUNKED 50GB+, VAULTCRYPT, RAID-1 ---
+@app.post("/api/files/folder")
+async def vfs_mkdir(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    name = (body.get("name") or "Nová složka").strip()
+    locked = bool(body.get("locked", False))
+    STATE["files"].append({
+        "id": f"fld_{uuid.uuid4().hex[:8]}", "name": name, "type": "folder",
+        "parent_id": body.get("parent_id"), "locked": locked, "encrypted": locked,
+        "trashed": False, "acl": "private" if locked else "team", "allowed_users": [],
+        "tags": [], "share_token": "", "size_bytes": 0, "versions": [],
+        "created_at": now_iso(), "updated_at": now_iso(),
+    })
+    add_audit(u["username"], "MKDIR", "INFO", f"Vytvořena složka '{name}'")
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/files/create")
+async def vfs_create_file(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    name = (body.get("name") or "soubor.html").strip()
+    content = body.get("content", "")
+    slug = "".join(c if c.isalnum() or c == "-" else "-" for c in name.lower().rsplit(".", 1)[0]).strip("-")
+    fid = f"file_{uuid.uuid4().hex[:8]}"
+    STATE["files"].append({
+        "id": fid, "name": name, "type": "file",
+        "mime": mimetypes.guess_type(name)[0] or "text/plain",
+        "parent_id": body.get("parent_id"), "slug": slug, "locked": False,
+        "encrypted": False, "trashed": False, "acl": "public" if name.endswith(".html") else "private",
+        "allowed_users": [], "tags": [], "share_token": uuid.uuid4().hex[:10],
+        "size_bytes": len(content.encode("utf-8")), "hf_repo": HF_STORAGE_POOL[0], "hf_path": "",
+        "versions": [], "inline_content": content, "created_at": now_iso(), "updated_at": now_iso(),
+    })
+    add_audit(u["username"], "CREATE_FILE", "INFO", f"Vytvořen soubor '{name}'")
+    save_state(STATE, sync_hf=True)
+    return {"ok": True, "id": fid}
+
+
+@app.post("/api/files/upload")
+async def vfs_upload(
+    request: Request,
+    file: UploadFile = File(...),
+    parent_id: Optional[str] = Form(None),
+    encrypt_pass: Optional[str] = Form(None),
+):
+    u = require_user(request)
+    raw = await file.read()
+    safe_name = os.path.basename(file.filename or "file.bin")
+
+    if encrypt_pass and encrypt_pass.strip():
+        stored_bytes = vaultcrypt_encrypt(raw, encrypt_pass.strip())
+        safe_name = safe_name + ".vgenc"
+        is_vc = True
+    else:
+        stored_bytes = raw
+        is_vc = False
+
+    quota_bytes = int(STATE["config"].get("quota_mb", 2048)) * 1024 * 1024
+    if get_storage_used_bytes() + len(stored_bytes) > quota_bytes:
+        raise HTTPException(status_code=403, detail="Překročena kvóta tarifu")
+
+    dest_pid, auto_tags = apply_vault_rules(safe_name, parent_id)
+    raid1 = is_folder_raid1(dest_pid)
+    fid = f"file_{uuid.uuid4().hex[:8]}"
+    local_path = os.path.join(LOCAL_BLOB_DIR, f"{fid}_{safe_name}")
+    with open(local_path, "wb") as f:
+        f.write(stored_bytes)
+
+    hf_info = _upload_blob_with_raid1(local_path, fid, safe_name, raid1=raid1)
+    slug = "".join(c if c.isalnum() or c == "-" else "-" for c in safe_name.lower().rsplit(".", 1)[0]).strip("-")
+    STATE["files"].append({
+        "id": fid, "name": safe_name, "type": "file",
+        "mime": file.content_type or mimetypes.guess_type(safe_name)[0] or "application/octet-stream",
+        "parent_id": dest_pid, "slug": slug, "locked": False, "encrypted": is_vc,
+        "trashed": False, "acl": "private", "allowed_users": [], "tags": auto_tags,
+        "share_token": uuid.uuid4().hex[:10], "size_bytes": len(stored_bytes),
+        "hf_repo": hf_info["hf_repo"], "hf_path": hf_info["hf_path"],
+        "mirror_repo": hf_info["mirror_repo"], "mirror_path": hf_info["mirror_path"],
+        "local_path": local_path, "versions": [], "created_at": now_iso(), "updated_at": now_iso(),
+    })
+    add_audit(u["username"], "UPLOAD", "INFO", f"Nahrán '{safe_name}' ({len(stored_bytes)} B)")
+    save_state(STATE, sync_hf=True)
+    return {"ok": True, "id": fid}
+
+
+@app.post("/api/upload/chunk-init")
+async def chunk_init_route(request: Request):
+    require_user(request)
+    body = await request.json()
+    filename = os.path.basename(body.get("filename") or "bigfile.bin")
+    total_size = int(body.get("total_size") or 0)
+    quota_bytes = int(STATE["config"].get("quota_mb", 2048)) * 1024 * 1024
+    if get_storage_used_bytes() + total_size > quota_bytes:
+        raise HTTPException(status_code=413, detail="Překročena disková kvóta")
+
+    dest_pid, auto_tags = apply_vault_rules(filename, body.get("parent_id"))
+    repo_id = get_active_write_repo()
+    mirror_repo_id = get_mirror_repo(repo_id) if is_folder_raid1(dest_pid) else ""
+    return {
+        "ok": True,
+        "upload_id": secrets.token_hex(12),
+        "repo_id": repo_id,
+        "mirror_repo_id": mirror_repo_id,
+        "dest_parent_id": dest_pid,
+        "auto_tags": auto_tags,
+    }
+
+
+@app.post("/api/upload/chunk-part")
+async def chunk_part_route(
+    request: Request,
+    upload_id: str = Form(...),
+    chunk_index: int = Form(...),
+    repo_id: str = Form(...),
+    mirror_repo_id: str = Form(""),
+    chunk: UploadFile = File(...),
+):
+    require_user(request)
+    part_bytes = await chunk.read()
+    hf_path = f"tenants/{NODE_ID}/chunks/{upload_id}/part_{chunk_index:05d}.vgpart"
+    local_part = os.path.join(LOCAL_BLOB_DIR, f"chunk_{upload_id}_{chunk_index:05d}.vgpart")
+    with open(local_part, "wb") as fp:
+        fp.write(part_bytes)
+
+    if hf_api and repo_id:
+        hf_api.upload_file(path_or_fileobj=local_part, path_in_repo=hf_path, repo_id=repo_id, repo_type=HF_REPO_TYPE)
+    mirror_path = ""
+    if hf_api and mirror_repo_id:
+        try:
+            hf_api.upload_file(path_or_fileobj=local_part, path_in_repo=hf_path, repo_id=mirror_repo_id, repo_type=HF_REPO_TYPE)
+            mirror_path = hf_path
+        except Exception:
+            pass
+    return {"ok": True, "hf_path": hf_path, "mirror_path": mirror_path}
+
+
+@app.post("/api/upload/chunk-finalize")
+async def chunk_finalize_route(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    fid = f"file_{uuid.uuid4().hex[:8]}"
+    fname = os.path.basename(body.get("filename") or "bigfile.bin")
+    total_size = int(body.get("total_size") or 0)
+    parts = body.get("parts") or []
+    mirror_parts = body.get("mirror_parts") or []
+    repo_id = body.get("repo_id") or get_active_write_repo()
+    mirror_repo_id = body.get("mirror_repo_id") or ""
+
+    STATE["files"].append({
+        "id": fid, "name": fname, "type": "file",
+        "mime": mimetypes.guess_type(fname)[0] or "application/octet-stream",
+        "parent_id": body.get("parent_id"), "slug": fname.lower().rsplit(".", 1)[0],
+        "locked": False, "encrypted": False, "trashed": False, "acl": "private",
+        "allowed_users": [], "tags": body.get("auto_tags") or [],
+        "share_token": uuid.uuid4().hex[:10], "size_bytes": total_size,
+        "is_chunked": True, "upload_id": body.get("upload_id"),
+        "hf_repo": repo_id, "hf_path": "", "chunk_parts": parts,
+        "mirror_repo": mirror_repo_id, "mirror_path": "chunked" if any(mirror_parts) else "",
+        "mirror_parts": mirror_parts, "versions": [],
+        "created_at": now_iso(), "updated_at": now_iso(),
+    })
+    add_audit(u["username"], "CHUNKED_UPLOAD", "INFO", f"Dokončen chunked upload '{fname}' ({total_size} B, {len(parts)} částí)")
+    save_state(STATE, sync_hf=True)
+    return {"ok": True, "id": fid}
+
+
+def _stream_file_item(item: Dict[str, Any], pin: str = "1234"):
+    if "inline_content" in item and item["inline_content"] is not None:
+        return Response(content=item["inline_content"], media_type=item.get("mime", "text/plain"))
+
+    if item.get("is_chunked"):
+        parts = item.get("chunk_parts") or []
+        m_parts = item.get("mirror_parts") or []
+        uid = item.get("upload_id")
+
+        def gen_chunks():
+            for idx, hp in enumerate(parts):
+                local_p = os.path.join(LOCAL_BLOB_DIR, f"chunk_{uid}_{idx:05d}.vgpart")
+                if os.path.exists(local_p):
+                    with open(local_p, "rb") as fp:
+                        yield fp.read()
+                    continue
+                try:
+                    dl = hf_hub_download(repo_id=item["hf_repo"], filename=hp, repo_type=HF_REPO_TYPE, token=HF_TOKEN)
+                    with open(dl, "rb") as fp:
+                        yield fp.read()
+                except Exception:
+                    if idx < len(m_parts) and m_parts[idx] and item.get("mirror_repo"):
+                        dl = hf_hub_download(repo_id=item["mirror_repo"], filename=m_parts[idx], repo_type=HF_REPO_TYPE, token=HF_TOKEN)
+                        with open(dl, "rb") as fp:
+                            yield fp.read()
+
+        return StreamingResponse(gen_chunks(), media_type=item.get("mime", "application/octet-stream"))
+
+    lp = item.get("local_path")
+    if lp and os.path.exists(lp):
+        with open(lp, "rb") as fp:
+            raw = fp.read()
+        return Response(content=raw, media_type=item.get("mime", "application/octet-stream"))
+
+    if hf_hub_download and item.get("hf_path") and item.get("hf_repo"):
+        for repo_try, path_try in ((item["hf_repo"], item["hf_path"]), (item.get("mirror_repo"), item.get("mirror_path"))):
+            if not (repo_try and path_try):
+                continue
+            try:
+                dl = hf_hub_download(repo_id=repo_try, filename=path_try, repo_type=HF_REPO_TYPE, token=HF_TOKEN)
+                safe_name = os.path.basename(item.get("name") or "file.bin")
+                cache_lp = lp or os.path.join(LOCAL_BLOB_DIR, f"{item['id']}_{safe_name}")
+                try:
+                    shutil.copy2(dl, cache_lp)
+                    item["local_path"] = cache_lp
+                except Exception:
+                    pass
+                with open(dl, "rb") as fp:
+                    raw = fp.read()
+                return Response(content=raw, media_type=item.get("mime", "application/octet-stream"))
+            except Exception:
+                continue
+    raise HTTPException(status_code=404, detail="Obsah nenalezen")
+
+
+def _read_item_bytes(item: Dict[str, Any]) -> bytes:
+    if "inline_content" in item and item["inline_content"] is not None:
+        return item["inline_content"].encode("utf-8")
+    lp = item.get("local_path")
+    if lp and os.path.exists(lp):
+        with open(lp, "rb") as fp:
+            return fp.read()
+    if hf_hub_download and item.get("hf_path") and item.get("hf_repo"):
+        dl = hf_hub_download(repo_id=item["hf_repo"], filename=item["hf_path"], repo_type=HF_REPO_TYPE, token=HF_TOKEN)
+        with open(dl, "rb") as fp:
+            return fp.read()
+    raise HTTPException(status_code=404, detail="Soubor nenalezen")
+
+
+@app.get("/api/files/raw/{file_id}")
+@app.get("/api/files/download/{file_id}")
+def raw_file_route(file_id: str, request: Request):
+    u = current_user(request)
+    item = next((f for f in STATE["files"] if f["id"] == file_id and f["type"] == "file"), None)
+    if not item:
+        raise HTTPException(status_code=404, detail="Soubor nenalezen")
+    return _stream_file_item(item, pin=(u.get("pin", "1234") if u else "1234"))
+
+
+@app.post("/api/files/decrypt")
+async def decrypt_file_route(request: Request):
+    require_user(request)
+    body = await request.json()
+    item = next((f for f in STATE["files"] if f["id"] == body.get("id") and f["type"] == "file"), None)
+    if not item:
+        raise HTTPException(status_code=404)
+    try:
+        plain = vaultcrypt_decrypt(_read_item_bytes(item), str(body.get("password") or ""))
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=str(exc))
+    orig_name = item["name"][:-6] if item["name"].endswith(".vgenc") else item["name"]
+    return Response(content=plain, media_type="application/octet-stream", headers={"Content-Disposition": f'attachment; filename="{orig_name}"'})
+
+
+@app.post("/api/files/zip")
+async def zip_files_route(request: Request):
+    require_user(request)
+    body = await request.json()
+    ids = set(body.get("ids") or [])
+    fid = body.get("folder_id")
+    if ids:
+        targets = [f for f in STATE["files"] if f["id"] in ids and f["type"] == "file" and not f.get("trashed")]
+    else:
+        targets = [f for f in STATE["files"] if f["type"] == "file" and not f.get("trashed") and (fid is None or f.get("parent_id") == fid)]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for t in targets:
+            try:
+                zf.writestr(t["name"], _read_item_bytes(t))
+            except Exception:
+                pass
+    buf.seek(0)
+    return StreamingResponse(buf, media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="vaultgrid_export.zip"'})
+
+
+@app.post("/api/files/transfer")
+async def transfer_file_route(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    item = next((f for f in STATE["files"] if f["id"] == body.get("id")), None)
+    if not item:
+        raise HTTPException(status_code=404)
+    if body.get("op") == "move":
+        item["parent_id"] = body.get("target_id")
+        item["updated_at"] = now_iso()
+    else:
+        copy_item = dict(item)
+        copy_item["id"] = f"file_{uuid.uuid4().hex[:8]}"
+        copy_item["parent_id"] = body.get("target_id")
+        copy_item["share_token"] = uuid.uuid4().hex[:10]
+        copy_item["created_at"] = now_iso()
+        copy_item["updated_at"] = now_iso()
+        STATE["files"].append(copy_item)
+    add_audit(u["username"], "TRANSFER", "INFO", f"{body.get('op')} '{item['name']}'")
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/files/tag")
+async def tag_file_route(request: Request):
+    require_user(request)
+    body = await request.json()
+    item = next((f for f in STATE["files"] if f["id"] == body.get("id")), None)
+    if not item:
+        raise HTTPException(status_code=404)
+    t = re.sub(r"[^a-zA-Z0-9áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ_-]", "", str(body.get("tag") or "").strip().lstrip("#")).lower()
+    if t:
+        item.setdefault("tags", [])
+        if t not in item["tags"]:
+            item["tags"].append(t)
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/files/update")
+async def vfs_update_file(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    item = next((f for f in STATE["files"] if f["id"] == body.get("id")), None)
+    if not item:
+        raise HTTPException(status_code=404)
+    if "inline_content" in item:
+        item.setdefault("versions", []).insert(0, {"saved_at": now_iso(), "content": item["inline_content"]})
+        item["versions"] = item["versions"][:25]
+    new_content = body.get("content", "")
+    item["inline_content"] = new_content
+    item["size_bytes"] = len(new_content.encode("utf-8"))
+    item["updated_at"] = now_iso()
+    add_audit(u["username"], "EDIT_SAVE", "INFO", f"Uložen '{item['name']}'")
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/files/rename")
+async def vfs_rename(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    item = next((f for f in STATE["files"] if f["id"] == body.get("id")), None)
+    if not item:
+        raise HTTPException(status_code=404)
+    new_name = (body.get("name") or item["name"]).strip()
+    item["name"] = new_name
+    if item["type"] == "file":
+        item["slug"] = "".join(c if c.isalnum() or c == "-" else "-" for c in new_name.lower().rsplit(".", 1)[0]).strip("-")
+    item["updated_at"] = now_iso()
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/files/acl")
+async def vfs_acl(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    item = next((f for f in STATE["files"] if f["id"] == body.get("id")), None)
+    if not item:
+        raise HTTPException(status_code=404)
+    item["acl"] = body.get("acl", item.get("acl", "private"))
+    item["allowed_users"] = body.get("allowed_users", [])
+    item["locked"] = bool(body.get("locked", False))
+    item["updated_at"] = now_iso()
+    add_audit(u["username"], "ACL", "INFO", f"ACL '{item['name']}' -> {item['acl']}")
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/files/batch")
+async def vfs_batch(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    ids = set(body.get("ids") or [])
+    act = body.get("action")
+    tag = re.sub(r"[^a-zA-Z0-9áčďéěíňóřšťúůýžÁČĎÉĚÍŇÓŘŠŤÚŮÝŽ_-]", "", str(body.get("tag") or "").strip().lstrip("#")).lower()
+    for it in STATE["files"]:
+        if it["id"] in ids:
+            if act == "acl":
+                it["acl"] = body.get("acl", "private")
+            elif act == "trash":
+                it["trashed"] = True
+            elif act == "move":
+                it["parent_id"] = body.get("target_id")
+            elif act == "tag" and tag:
+                it.setdefault("tags", [])
+                if tag not in it["tags"]:
+                    it["tags"].append(tag)
+            it["updated_at"] = now_iso()
+    add_audit(u["username"], "BATCH", "INFO", f"Hromadně ({act}) na {len(ids)} položkách")
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/files/trash")
+async def vfs_trash(request: Request):
+    require_user(request)
+    body = await request.json()
+    tid = body.get("id")
+    flag = bool(body.get("trashed", True))
+    for f in STATE["files"]:
+        if f["id"] == tid or f.get("parent_id") == tid:
+            f["trashed"] = flag
+            f["updated_at"] = now_iso()
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/files/empty-trash")
+async def vfs_empty_trash(request: Request):
+    u = require_user(request)
+    removed = [f["id"] for f in STATE["files"] if f.get("trashed")]
+    STATE["files"] = [f for f in STATE["files"] if not f.get("trashed")]
+    _delete_vfs_from_supabase(removed)
+    add_audit(u["username"], "EMPTY_TRASH", "INFO", f"Vysypáno {len(removed)} položek")
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/files/share")
+async def vfs_share_file(request: Request):
+    require_user(request)
+    body = await request.json()
+    item = next((f for f in STATE["files"] if f["id"] == body.get("id")), None)
+    if not item:
+        raise HTTPException(status_code=404)
+    if not item.get("share_token"):
+        item["share_token"] = uuid.uuid4().hex[:10]
+    save_state(STATE, sync_hf=True)
+    return {"ok": True, "share_token": item["share_token"]}
+
+
+@app.post("/api/files/delete")
+async def vfs_delete(request: Request):
+    require_user(request)
+    body = await request.json()
+    tid = body.get("id")
+    removed = [f["id"] for f in STATE["files"] if f["id"] == tid or f.get("parent_id") == tid]
+    STATE["files"] = [f for f in STATE["files"] if f["id"] != tid and f.get("parent_id") != tid]
+    _delete_vfs_from_supabase(removed)
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+# --- STORAGE POOLS & RAID-1 API ---
+@app.post("/api/pools/add")
+async def pools_add(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    repo = (body.get("repo_id") or "").strip()
+    if not repo:
+        raise HTTPException(status_code=400)
+    STATE.setdefault("storage_pools", []).append({
+        "id": f"pool_{uuid.uuid4().hex[:6]}",
+        "label": (body.get("label") or repo).strip(),
+        "repo_id": repo,
+        "quota_gb": int(body.get("quota_gb") or 300),
+        "is_active_write": False,
+    })
+    add_audit(u["username"], "POOL_ADD", "INFO", f"Připojen pool {repo}")
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/pools/set-active")
+async def pools_set_active(request: Request):
+    require_user(request)
+    body = await request.json()
+    pid = body.get("id")
+    for p in STATE.get("storage_pools", []):
+        p["is_active_write"] = (p["id"] == pid)
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/pools/remove")
+async def pools_remove(request: Request):
+    require_user(request)
+    body = await request.json()
+    pid = body.get("id")
+    STATE["storage_pools"] = [p for p in STATE.get("storage_pools", []) if p["id"] != pid]
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/pools/toggle-raid")
+async def pools_toggle_raid(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    fid = body.get("folder_id") or "__ROOT__"
+    rlist = STATE.setdefault("raid1_folders", [])
+    if fid in rlist:
+        rlist.remove(fid)
+    else:
+        rlist.append(fid)
+    add_audit(u["username"], "RAID1_TOGGLE", "INFO", f"RAID-1 přepnuto pro {fid}")
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/pools/sync-raid")
+def pools_sync_raid(request: Request):
+    require_user(request)
+    replicated = 0
+    if hf_api:
+        for f in STATE.get("files", []):
+            if f.get("type") != "file" or f.get("trashed") or f.get("mirror_path") or not f.get("hf_path"):
+                continue
+            if not is_folder_raid1(f.get("parent_id")):
+                continue
+            m_repo = get_mirror_repo(f.get("hf_repo", ""))
+            if not m_repo:
+                continue
+            try:
+                raw = _read_item_bytes(f)
+                lp = os.path.join(LOCAL_BLOB_DIR, f"{f['id']}_{f['name']}")
+                with open(lp, "wb") as fp:
+                    fp.write(raw)
+                hf_api.upload_file(path_or_fileobj=lp, path_in_repo=f["hf_path"], repo_id=m_repo, repo_type=HF_REPO_TYPE)
+                f["mirror_repo"] = m_repo
+                f["mirror_path"] = f["hf_path"]
+                replicated += 1
+            except Exception:
+                pass
+    save_state(STATE, sync_hf=True)
+    return {"ok": True, "replicated": replicated}
+
+
+# --- WARPDROP P2P, VAULTSYNC AGENT, URL LEECHER ---
+@app.post("/api/warpdrop/create")
+async def warpdrop_create(request: Request):
+    body = await request.json()
+    pin = f"{secrets.randbelow(9000) + 1000}"
+    WARPDROP_ROOMS[pin] = {
+        "offer": body.get("offer", ""), "sender_candidates": body.get("candidates", "[]"),
+        "answer": "", "receiver_candidates": "[]", "created_at": time.time(),
+    }
+    now = time.time()
+    for k in list(WARPDROP_ROOMS.keys()):
+        if now - WARPDROP_ROOMS[k]["created_at"] > 1800:
+            del WARPDROP_ROOMS[k]
+    return {"ok": True, "pin": pin}
+
+
+@app.post("/api/warpdrop/join")
+async def warpdrop_join(request: Request):
+    body = await request.json()
+    room = WARPDROP_ROOMS.get(str(body.get("pin", "")).strip())
+    if not room:
+        raise HTTPException(status_code=404)
+    room["answer"] = body.get("answer", "")
+    room["receiver_candidates"] = body.get("candidates", "[]")
+    return {"ok": True}
+
+
+@app.get("/api/warpdrop/poll")
+def warpdrop_poll(pin: str):
+    room = WARPDROP_ROOMS.get(pin.strip())
+    if not room:
+        raise HTTPException(status_code=404)
+    return {"ok": True, **room}
+
+
+@app.get("/api/vaultsync/download-agent")
+def vaultsync_download(request: Request):
+    u = require_user(request)
+    existing = next((t for t in STATE.get("api_tokens", []) if t.get("owner") == u["username"]), None)
+    if existing:
+        tok = existing["token"]
+    else:
+        tok = "vg_live_" + secrets.token_hex(20)
+        STATE.setdefault("api_tokens", []).append({
+            "id": f"tok_{uuid.uuid4().hex[:6]}", "owner": u["username"],
+            "label": "VaultSync-Desktop-Agent", "token": tok, "created_at": now_iso(),
+        })
+        save_state(STATE, sync_hf=True)
+    server_url = str(request.base_url).rstrip("/")
+    script = f'''#!/usr/bin/env python3
+"""VaultSync Desktop Agent — Automatická synchronizace složky do VaultGrid OS"""
+import os, sys, time, json, uuid, hashlib, argparse, urllib.request
+DEFAULT_SERVER = "{server_url}"
+DEFAULT_TOKEN = "{tok}"
+def sha256_file(p):
+    h = hashlib.sha256()
+    with open(p, "rb") as f:
+        while True:
+            c = f.read(1048576)
+            if not c: break
+            h.update(c)
+    return h.hexdigest()
+def upload_file(srv, token, folder, path):
+    b = "----VG" + uuid.uuid4().hex
+    fn = os.path.basename(path)
+    with open(path, "rb") as f: data = f.read()
+    body = b"".join([
+        f"--{{b}}\\r\\nContent-Disposition: form-data; name=\\"folder\\"\\r\\n\\r\\n{{folder}}\\r\\n".encode(),
+        f"--{{b}}\\r\\nContent-Disposition: form-data; name=\\"file\\"; filename=\\"{{fn}}\\"\\r\\nContent-Type: application/octet-stream\\r\\n\\r\\n".encode() + data + b"\\r\\n",
+        f"--{{b}}--\\r\\n".encode()
+    ])
+    req = urllib.request.Request(srv.rstrip("/") + "/api/v1/upload", data=body, headers={{"Authorization": f"Bearer {{token}}", "Content-Type": f"multipart/form-data; boundary={{b}}"}}, method="POST")
+    with urllib.request.urlopen(req, timeout=60) as r: return json.loads(r.read().decode())
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--dir", default="./VaultGridSync")
+    p.add_argument("--cloud-folder", default="/DesktopSync")
+    p.add_argument("--interval", type=int, default=5)
+    p.add_argument("--server", default=DEFAULT_SERVER)
+    p.add_argument("--token", default=DEFAULT_TOKEN)
+    a = p.parse_args()
+    wd = os.path.abspath(a.dir); os.makedirs(wd, exist_ok=True)
+    sf = os.path.join(wd, ".vaultsync_state.json")
+    st = json.load(open(sf)) if os.path.exists(sf) else {{}}
+    print(f"[VaultSync] Sledování {{wd}} -> {{a.server}}{{a.cloud_folder}}")
+    while True:
+        try:
+            chg = False
+            for r, _, fs in os.walk(wd):
+                for fn in fs:
+                    if fn.startswith(".") or fn.endswith(".tmp"): continue
+                    fp = os.path.join(r, fn); rel = os.path.relpath(fp, wd).replace("\\\\", "/")
+                    rd = os.path.dirname(rel); tgt = (a.cloud_folder.rstrip("/") + ("/" + rd if rd else "")) or "/"
+                    h = sha256_file(fp)
+                    if st.get(rel) != h:
+                        print(f"[SYNC] {{rel}} -> {{tgt}}")
+                        if upload_file(a.server, a.token, tgt, fp).get("status") == "ok":
+                            st[rel] = h; chg = True
+            if chg: json.dump(st, open(sf, "w"), indent=2)
+        except KeyboardInterrupt: sys.exit(0)
+        except Exception as e: print(f"[ERR] {{e}}")
+        time.sleep(a.interval)
+if __name__ == "__main__": main()
+'''
+    return Response(content=script.encode("utf-8"), media_type="text/x-python", headers={"Content-Disposition": 'attachment; filename="vaultsync_client.py"'})
+
+
+@app.post("/api/leecher/fetch")
+async def leecher_fetch_route(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    url = (body.get("source_url") or "").strip()
+    if not (url.startswith("http://") or url.startswith("https://")):
+        raise HTTPException(status_code=400, detail="Povoleny jsou pouze HTTP/HTTPS odkazy")
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "VaultGrid-Leecher/30.0"})
+        with urllib.request.urlopen(req, timeout=40) as resp:
+            raw = resp.read()
+    except Exception as exc:
+        raise HTTPException(status_code=502, detail=f"Chyba stahování: {exc}")
+
+    fname = (body.get("custom_filename") or os.path.basename(urllib.parse.unquote(urllib.parse.urlparse(url).path)) or f"dl_{int(time.time())}.bin").strip()
+    enc_pw = (body.get("encrypt_pass") or "").strip()
+    if enc_pw:
+        raw = vaultcrypt_encrypt(raw, enc_pw)
+        fname = fname + ".vgenc"
+
+    dest_pid = _ensure_folder_path(body.get("dest_folder") or "/Downloads")
+    fid = f"file_{uuid.uuid4().hex[:8]}"
+    lp = os.path.join(LOCAL_BLOB_DIR, f"{fid}_{fname}")
+    with open(lp, "wb") as fp:
+        fp.write(raw)
+    hf_info = _upload_blob_with_raid1(lp, fid, fname, raid1=is_folder_raid1(dest_pid))
+    STATE["files"].append({
+        "id": fid, "name": fname, "type": "file",
+        "mime": mimetypes.guess_type(fname)[0] or "application/octet-stream",
+        "parent_id": dest_pid, "slug": fname.lower().rsplit(".", 1)[0],
+        "locked": False, "encrypted": bool(enc_pw), "trashed": False, "acl": "private",
+        "allowed_users": [], "tags": ["leecher"], "share_token": uuid.uuid4().hex[:10],
+        "size_bytes": len(raw), "hf_repo": hf_info["hf_repo"], "hf_path": hf_info["hf_path"],
+        "mirror_repo": hf_info["mirror_repo"], "mirror_path": hf_info["mirror_path"],
+        "local_path": lp, "versions": [], "created_at": now_iso(), "updated_at": now_iso(),
+    })
+    STATE.setdefault("leecher_logs", []).insert(0, {"filename": fname, "source_url": url, "size_bytes": len(raw), "at": now_iso()})
+    add_audit(u["username"], "LEECHER", "INFO", f"Staženo z URL: {fname}")
+    save_state(STATE, sync_hf=True)
+    return {"ok": True, "filename": fname}
+
+
+# --- VAULTDROP, BACKUP, VAULTRULES, REST API ---
+@app.post("/api/vaultdrop/create-link")
+async def vd_create_link(request: Request):
+    require_user(request)
+    body = await request.json()
+    item = next((f for f in STATE["files"] if f["id"] == body.get("file_id")), None)
+    if not item:
+        raise HTTPException(status_code=404)
+    hrs = int(body.get("expire_hours") or 0)
+    exp = (datetime.now(timezone.utc) + timedelta(hours=hrs)).isoformat() if hrs > 0 else ""
+    tok = secrets.token_urlsafe(10)
+    STATE.setdefault("vault_drops", []).insert(0, {
+        "id": f"vd_{uuid.uuid4().hex[:6]}", "type": "download", "token": tok,
+        "file_id": item["id"], "label": item["name"], "expires_at": exp,
+        "max_downloads": int(body.get("max_downloads") or 0), "downloads_used": 0,
+        "password": (body.get("password") or "").strip(), "created_at": now_iso(),
+    })
+    save_state(STATE, sync_hf=True)
+    return {"ok": True, "token": tok}
+
+
+@app.post("/api/vaultdrop/create-request")
+async def vd_create_req(request: Request):
+    require_user(request)
+    body = await request.json()
+    tok = secrets.token_urlsafe(10)
+    STATE.setdefault("vault_drops", []).insert(0, {
+        "id": f"vd_{uuid.uuid4().hex[:6]}", "type": "upload_request", "token": tok,
+        "label": (body.get("label") or "Upload schránka").strip(),
+        "dest_folder": (body.get("dest_folder") or "/Inbox").strip(),
+        "downloads_used": 0, "max_downloads": 0,
+        "password": (body.get("password") or "").strip(), "created_at": now_iso(),
+    })
+    save_state(STATE, sync_hf=True)
+    return {"ok": True, "token": tok}
+
+
+@app.post("/api/vaultdrop/revoke")
+async def vd_revoke(request: Request):
+    require_user(request)
+    body = await request.json()
+    STATE["vault_drops"] = [d for d in STATE.get("vault_drops", []) if d["id"] != body.get("id")]
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.get("/drop/{token}", response_class=HTMLResponse)
+def public_drop_get(token: str):
+    d = next((x for x in STATE.get("vault_drops", []) if x["token"] == token and x["type"] == "download"), None)
+    if not d:
+        return HTMLResponse("Odkaz neexistuje nebo byl zrušen.", status_code=404)
+    if d.get("expires_at") and datetime.now(timezone.utc) > datetime.fromisoformat(d["expires_at"]):
+        return HTMLResponse("Platnost odkazu vypršela.", status_code=410)
+    if d.get("max_downloads", 0) > 0 and d.get("downloads_used", 0) >= d["max_downloads"]:
+        return HTMLResponse("Vyčerpán limit stažení.", status_code=410)
+    pw_html = '<input type="password" name="drop_pass" placeholder="Heslo..." required style="width:100%;padding:10px;margin-bottom:12px;">' if d.get("password") else ""
+    return HTMLResponse(f"<html><body style='background:#070b12;color:#f1f5f9;font-family:sans-serif;display:grid;place-items:center;min-height:100vh;'><form method='POST' style='background:#111928;padding:30px;border-radius:14px;width:360px;text-align:center;'><h3>{html.escape(d['label'])}</h3>{pw_html}<button type='submit' style='width:100%;padding:10px;background:#38bdf8;border:none;border-radius:8px;font-weight:700;cursor:pointer;'>Stáhnout soubor</button></form></body></html>")
+
+
+@app.post("/drop/{token}")
+def public_drop_post(token: str, drop_pass: str = Form("")):
+    d = next((x for x in STATE.get("vault_drops", []) if x["token"] == token and x["type"] == "download"), None)
+    if not d:
+        raise HTTPException(status_code=404)
+    if d.get("password") and drop_pass != d["password"]:
+        raise HTTPException(status_code=403, detail="Chybné heslo")
+    item = next((f for f in STATE["files"] if f["id"] == d["file_id"]), None)
+    if not item:
+        raise HTTPException(status_code=404)
+    d["downloads_used"] = int(d.get("downloads_used", 0)) + 1
+    save_state(STATE, sync_hf=True)
+    return _stream_file_item(item)
+
+
+@app.get("/drop-upload/{token}", response_class=HTMLResponse)
+def public_drop_up_get(token: str):
+    d = next((x for x in STATE.get("vault_drops", []) if x["token"] == token and x["type"] == "upload_request"), None)
+    if not d:
+        return HTMLResponse("Schránka neexistuje.", status_code=404)
+    pw_html = '<input type="password" name="drop_pass" placeholder="Heslo schránky..." required style="width:100%;padding:10px;margin-bottom:12px;">' if d.get("password") else ""
+    return HTMLResponse(f"<html><body style='background:#070b12;color:#f1f5f9;font-family:sans-serif;display:grid;place-items:center;min-height:100vh;'><form method='POST' enctype='multipart/form-data' style='background:#111928;padding:30px;border-radius:14px;width:380px;'><h3>{html.escape(d['label'])}</h3>{pw_html}<input type='file' name='files' multiple required style='margin-bottom:14px;'><button type='submit' style='width:100%;padding:10px;background:#38bdf8;border:none;border-radius:8px;font-weight:700;cursor:pointer;'>Odeslat do Vaultu</button></form></body></html>")
+
+
+@app.post("/drop-upload/{token}", response_class=HTMLResponse)
+async def public_drop_up_post(token: str, drop_pass: str = Form(""), files: List[UploadFile] = File(...)):
+    d = next((x for x in STATE.get("vault_drops", []) if x["token"] == token and x["type"] == "upload_request"), None)
+    if not d:
+        raise HTTPException(status_code=404)
+    if d.get("password") and drop_pass != d["password"]:
+        raise HTTPException(status_code=403)
+    dest_pid = _ensure_folder_path(d.get("dest_folder") or "/Inbox")
+    for f in files:
+        raw = await f.read()
+        fid = f"file_{uuid.uuid4().hex[:8]}"
+        sname = os.path.basename(f.filename or "file.bin")
+        lp = os.path.join(LOCAL_BLOB_DIR, f"{fid}_{sname}")
+        with open(lp, "wb") as fp:
+            fp.write(raw)
+        hf_info = _upload_blob_with_raid1(lp, fid, sname, raid1=is_folder_raid1(dest_pid))
+        STATE["files"].append({
+            "id": fid, "name": sname, "type": "file", "mime": f.content_type or "application/octet-stream",
+            "parent_id": dest_pid, "slug": sname.lower().rsplit(".", 1)[0], "locked": False, "encrypted": False,
+            "trashed": False, "acl": "private", "allowed_users": [], "tags": ["vaultdrop"],
+            "share_token": uuid.uuid4().hex[:10], "size_bytes": len(raw),
+            "hf_repo": hf_info["hf_repo"], "hf_path": hf_info["hf_path"],
+            "local_path": lp, "versions": [], "created_at": now_iso(), "updated_at": now_iso(),
+        })
+    save_state(STATE, sync_hf=True)
+    return HTMLResponse("<h3>Soubory byly úspěšně nahrány do zabezpečené schránky.</h3>")
+
+
+@app.post("/api/backup/create-profile")
+async def bk_create(request: Request):
+    require_user(request)
+    body = await request.json()
+    STATE.setdefault("backup_profiles", []).append({
+        "id": f"bk_{uuid.uuid4().hex[:6]}", "name": (body.get("name") or "Záloha").strip(),
+        "source_folder": (body.get("source_folder") or "/").strip(),
+        "retention": int(body.get("retention") or 5), "last_run": "Nikdy",
+    })
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/backup/run")
+async def bk_run(request: Request):
+    require_user(request)
+    body = await request.json()
+    p = next((x for x in STATE.get("backup_profiles", []) if x["id"] == body.get("id")), None)
+    if not p:
+        raise HTTPException(status_code=404)
+    matched = [f for f in STATE["files"] if f["type"] == "file" and not f.get("trashed")]
+    tot = sum(int(f.get("size_bytes", 0)) for f in matched)
+    digest = hashlib.sha256(json.dumps([(f["name"], f.get("size_bytes", 0)) for f in matched]).encode()).hexdigest()[:16]
+    ts = now_iso()
+    p["last_run"] = ts
+    STATE.setdefault("backup_snapshots", []).insert(0, {
+        "id": f"snap_{uuid.uuid4().hex[:6]}", "profile_id": p["id"], "profile_name": p["name"],
+        "timestamp": ts, "file_count": len(matched), "total_size": tot, "sha256_short": digest,
+    })
+    STATE["backup_snapshots"] = STATE["backup_snapshots"][:50]
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/backup/delete-profile")
+async def bk_del(request: Request):
+    require_user(request)
+    body = await request.json()
+    STATE["backup_profiles"] = [x for x in STATE.get("backup_profiles", []) if x["id"] != body.get("id")]
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.get("/api/backup/export-config")
+def bk_export(request: Request):
+    require_user(request)
+    payload = {
+        "system": "VaultGrid OS APEX", "version": APP_VERSION, "node_id": NODE_ID,
+        "exported_at": now_iso(), "config": STATE["config"],
+        "storage_pools": STATE.get("storage_pools", []),
+        "raid1_folders": STATE.get("raid1_folders", []),
+        "vault_rules": STATE.get("vault_rules", []),
+        "backup_profiles": STATE.get("backup_profiles", []),
+    }
+    return Response(content=json.dumps(payload, indent=2, ensure_ascii=False, default=_json_default), media_type="application/json")
+
+
+@app.post("/api/rules/add")
+async def rules_add(request: Request):
+    require_user(request)
+    body = await request.json()
+    STATE.setdefault("vault_rules", []).append({
+        "id": f"vr_{uuid.uuid4().hex[:6]}", "name": (body.get("name") or "Pravidlo").strip(),
+        "ext": (body.get("ext") or "").strip().lstrip("."), "src_folder": (body.get("src_folder") or "").strip(),
+        "dest_folder": (body.get("dest_folder") or "").strip(), "add_tag": (body.get("add_tag") or "").strip().lstrip("#"),
+    })
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/rules/delete")
+async def rules_del(request: Request):
+    require_user(request)
+    body = await request.json()
+    STATE["vault_rules"] = [r for r in STATE.get("vault_rules", []) if r["id"] != body.get("id")]
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/rules/run-now")
+def rules_run_now(request: Request):
+    require_user(request)
+    affected = 0
+    for f in STATE.get("files", []):
+        if f["type"] != "file" or f.get("trashed"):
+            continue
+        new_pid, tags = apply_vault_rules(f["name"], f.get("parent_id"))
+        if new_pid != f.get("parent_id"):
+            f["parent_id"] = new_pid
+            affected += 1
+        for t in tags:
+            f.setdefault("tags", [])
+            if t not in f["tags"]:
+                f["tags"].append(t)
+    save_state(STATE, sync_hf=True)
+    return {"ok": True, "affected": affected}
+
+
+@app.post("/api/tokens/create")
+async def tok_create(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    tok = "vg_live_" + secrets.token_hex(20)
+    STATE.setdefault("api_tokens", []).append({
+        "id": f"tok_{uuid.uuid4().hex[:6]}", "owner": u["username"],
+        "label": (body.get("label") or "API Token").strip(), "token": tok, "created_at": now_iso(),
+    })
+    save_state(STATE, sync_hf=True)
+    return {"ok": True, "token": tok}
+
+
+@app.post("/api/tokens/revoke")
+async def tok_revoke(request: Request):
+    require_user(request)
+    body = await request.json()
+    STATE["api_tokens"] = [t for t in STATE.get("api_tokens", []) if t["id"] != body.get("id")]
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.get("/api/v1/files")
+def api_v1_files(authorization: Optional[str] = Header(default=None)):
+    owner = resolve_api_token(authorization)
+    if not owner:
+        raise HTTPException(status_code=401)
+    files = [{"id": f["id"], "name": f["name"], "type": f["type"], "size_bytes": f.get("size_bytes", 0)} for f in STATE["files"] if not f.get("trashed")]
+    return {"owner": owner, "count": len(files), "files": files}
+
+
+@app.post("/api/v1/upload")
+async def api_v1_upload(authorization: Optional[str] = Header(default=None), folder: str = Form("/"), file: UploadFile = File(...)):
+    owner = resolve_api_token(authorization)
+    if not owner:
+        raise HTTPException(status_code=401)
+    raw = await file.read()
+    sname = os.path.basename(file.filename or "file.bin")
+    pid = _ensure_folder_path(folder)
+    dest_pid, auto_tags = apply_vault_rules(sname, pid)
+    fid = f"file_{uuid.uuid4().hex[:8]}"
+    lp = os.path.join(LOCAL_BLOB_DIR, f"{fid}_{sname}")
+    with open(lp, "wb") as fp:
+        fp.write(raw)
+    hf_info = _upload_blob_with_raid1(lp, fid, sname, raid1=is_folder_raid1(dest_pid))
+    STATE["files"].append({
+        "id": fid, "name": sname, "type": "file", "mime": file.content_type or "application/octet-stream",
+        "parent_id": dest_pid, "slug": sname.lower().rsplit(".", 1)[0], "locked": False, "encrypted": False,
+        "trashed": False, "acl": "private", "allowed_users": [], "tags": auto_tags,
+        "share_token": uuid.uuid4().hex[:10], "size_bytes": len(raw),
+        "hf_repo": hf_info["hf_repo"], "hf_path": hf_info["hf_path"],
+        "local_path": lp, "versions": [], "created_at": now_iso(), "updated_at": now_iso(),
+    })
+    add_audit(owner, "API_UPLOAD", "INFO", f"REST API nahrán '{sname}'")
+    save_state(STATE, sync_hf=True)
+    return {"status": "ok", "id": fid, "filename": sname}
+
+
+# --- PUBLIC SHARE & LIVE HTML ---
+@app.get("/s/{share_token}")
+def public_share_route(share_token: str):
+    item = next((f for f in STATE["files"] if f["type"] == "file" and not f.get("trashed") and f.get("share_token") == share_token), None)
+    if not item:
+        return HTMLResponse("<h2>Sdílený odkaz neexistuje nebo vypršel.</h2>", status_code=404)
+    return _stream_file_item(item)
+
+
+@app.get("/p/{node_slug}/{slug}/{asset_name}")
+@app.get("/p/{slug}/{asset_name}")
+def live_html_asset_route(slug: str, asset_name: str, node_slug: Optional[str] = None):
+    asset = next((f for f in STATE["files"] if f["type"] == "file" and not f.get("trashed") and f["name"] == asset_name), None)
+    if not asset:
+        raise HTTPException(status_code=404)
+    return _stream_file_item(asset)
+
+
+@app.get("/p/{node_slug}/{slug}/", response_class=HTMLResponse)
+@app.get("/p/{slug}/", response_class=HTMLResponse)
+def live_html_route(slug: str, node_slug: Optional[str] = None):
+    item = next((f for f in STATE["files"] if f["type"] == "file" and not f.get("trashed") and f.get("slug") == slug), None)
+    if not item:
+        return HTMLResponse(f"<h2>Stránka '{html.escape(slug)}' nebyla nalezena.</h2>", status_code=404)
+    return HTMLResponse(item.get("inline_content", ""))
+
+
+@app.post("/api/vault/verify-pin")
+async def verify_pin_route(request: Request):
+    user = require_user(request)
+    body = await request.json()
+    if hmac.compare_digest(str(body.get("pin", "")).strip().encode("utf-8"), str(user.get("pin", "1234")).encode("utf-8")):
+        return {"ok": True}
+    raise HTTPException(status_code=403, detail="Chybný PIN")
+
+
+# --- ROOT KONZOLE, ÚDRŽBA & CHAT ---
+@app.post("/api/maintenance/verify-integrity")
+def maint_verify(request: Request):
+    require_user(request)
+    files = [f for f in STATE["files"] if f["type"] == "file" and not f.get("trashed")]
+    broken = sum(1 for f in files if "inline_content" not in f and not f.get("hf_path") and not f.get("is_chunked") and not (f.get("local_path") and os.path.exists(f["local_path"])))
+    return {"ok": True, "checked": len(files), "broken": broken}
+
+
+@app.post("/api/chat/send")
+async def chat_send(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    txt = (body.get("text") or "").strip()
+    if txt:
+        STATE.setdefault("chat_messages", []).append({"id": f"m_{uuid.uuid4().hex[:6]}", "sender": u["username"], "text": txt, "at": now_iso()})
+        STATE["chat_messages"] = STATE["chat_messages"][-100:]
+        save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/cli/exec")
+async def cli_exec_route(request: Request):
+    u = require_user(request)
+    body = await request.json()
+    cmd = (body.get("command") or "").strip()
+    cur_fid = body.get("current_folder")
+    parts = cmd.split()
+    if not parts:
+        return {"output": "", "mutated": False}
+    op = parts[0].lower()
+
+    if op == "help":
+        return {"output": "Příkazy: ls, mkdir <nazev>, touch <nazev>, cat <nazev>, rm <nazev>, chmod <acl> <nazev>, share <nazev>, pools, audit, users, useradd <u> <p> <r>, quota, nodes, ota, clear", "mutated": False}
+    if op == "ls":
+        items = [f for f in STATE["files"] if not f.get("trashed") and (f.get("parent_id") or None) == cur_fid]
+        return {"output": "\n".join([f"{'[DIR] ' if f['type']=='folder' else '[FILE]'} {f['name']:<26} acl={f.get('acl','private'):<8} {f.get('size_bytes',0)} B" for f in items]) or "(prázdný adresář)", "mutated": False}
+    if op == "mkdir" and len(parts) > 1:
+        name = " ".join(parts[1:])
+        STATE["files"].append({"id": f"fld_{uuid.uuid4().hex[:8]}", "name": name, "type": "folder", "parent_id": cur_fid, "locked": False, "encrypted": False, "trashed": False, "acl": "team", "allowed_users": [], "tags": [], "share_token": "", "size_bytes": 0, "versions": [], "created_at": now_iso(), "updated_at": now_iso()})
+        save_state(STATE, sync_hf=True)
+        return {"output": f"Složka '{name}' vytvořena.", "mutated": True}
+    if op == "touch" and len(parts) > 1:
+        name = parts[1]
+        STATE["files"].append({"id": f"file_{uuid.uuid4().hex[:8]}", "name": name, "type": "file", "mime": mimetypes.guess_type(name)[0] or "text/plain", "parent_id": cur_fid, "slug": name.lower().rsplit(".", 1)[0], "locked": False, "encrypted": False, "trashed": False, "acl": "private", "allowed_users": [], "tags": [], "share_token": uuid.uuid4().hex[:10], "size_bytes": 0, "versions": [], "inline_content": "", "created_at": now_iso(), "updated_at": now_iso()})
+        save_state(STATE, sync_hf=True)
+        return {"output": f"Soubor '{name}' vytvořen.", "mutated": True}
+    if op == "cat" and len(parts) > 1:
+        it = next((f for f in STATE["files"] if not f.get("trashed") and f["name"] == parts[1]), None)
+        return {"output": str(it.get("inline_content", "(binární soubor)")) if it else "Nenalezeno.", "mutated": False}
+    if op == "rm" and len(parts) > 1:
+        it = next((f for f in STATE["files"] if not f.get("trashed") and f["name"] == parts[1]), None)
+        if not it:
+            return {"output": "Nenalezeno.", "mutated": False}
+        it["trashed"] = True
+        save_state(STATE, sync_hf=True)
+        return {"output": f"'{parts[1]}' přesunuto do koše.", "mutated": True}
+    if op == "chmod" and len(parts) > 2 and parts[1].lower() in ("private", "team", "public"):
+        it = next((f for f in STATE["files"] if not f.get("trashed") and f["name"] == parts[2]), None)
+        if not it:
+            return {"output": "Nenalezeno.", "mutated": False}
+        it["acl"] = parts[1].lower()
+        save_state(STATE, sync_hf=True)
+        return {"output": f"ACL nastaveno na {it['acl']}.", "mutated": True}
+    if op == "share" and len(parts) > 1:
+        it = next((f for f in STATE["files"] if not f.get("trashed") and f["name"] == parts[1]), None)
+        return {"output": f"/s/{it['share_token']}" if it else "Nenalezeno.", "mutated": False}
+    if op == "pools":
+        return {"output": "\n".join([f"{p['label']:<25} [{p['repo_id']}] {p['quota_gb']} GB" for p in STATE.get("storage_pools", [])]), "mutated": False}
+    if op == "audit":
+        return {"output": "\n".join([f"[{l.get('level','INFO')}] {l['actor']}: {l.get('detail', l['action'])}" for l in STATE.get("audit_logs", [])[:8]]), "mutated": False}
+    if op == "users":
+        return {"output": "\n".join([f"{x['username']:<18} role={x['role']:<12} source={x.get('source','supabase')}" for x in sb_list_users()]), "mutated": False}
+    if op == "useradd" and len(parts) >= 3:
+        if u.get("role") not in ("admin", "superadmin"):
+            return {"output": "Přístup odepřen.", "mutated": False}
+        sb_create_user(parts[1], parts[1], parts[2], role=parts[3] if len(parts) > 3 else "member")
+        return {"output": f"Uživatel '{parts[1]}' vytvořen.", "mutated": True}
+    if op == "quota":
+        return {"output": f"tarif={STATE['config']['plan']} vyuzito={get_storage_used_bytes()} B limit={STATE['config']['quota_mb']} MB", "mutated": False}
+    if op == "nodes":
+        return {"output": "\n".join([f"{n['node_id']:<14} {n['instance_name']:<24} plan={n['plan']}" for n in STATE.get("fleet_nodes", {}).values()]) or "Žádné uzly.", "mutated": False}
+    if op == "ota":
+        return {"output": f"version={STATE['config'].get('ota_version')}", "mutated": False}
+    return {"output": f"Neznámý příkaz '{op}'. Zadejte 'help'.", "mutated": False}
+
+
+# --- PLNÝ WEBDAV SERVER PRO WINDOWS 11 ---
+def _webdav_auth(request: Request) -> Dict[str, Any]:
+    auth = request.headers.get("Authorization", "")
+    if auth.startswith("Basic "):
+        try:
+            u, p = base64.b64decode(auth.split(" ", 1)[1]).decode("utf-8").split(":", 1)
+            matched = sb_authenticate(u, p)
+            if matched:
+                return matched
+        except Exception:
+            pass
+    raise HTTPException(status_code=401, detail="WebDAV vyžaduje přihlášení", headers={"WWW-Authenticate": 'Basic realm="VaultGrid WebDAV"'})
+
+
+@app.get("/api/webdav/windows-bat")
+def webdav_bat(request: Request):
+    u = require_user(request)
+    url = str(request.base_url).rstrip("/") + "/webdav/"
+    bat = f'@echo off\r\nnet use Z: /delete /y >nul 2>&1\r\nnet use Z: "{url}" /user:{u["username"]} * /persistent:yes\r\nexplorer Z:\\\r\npause\r\n'
+    return Response(content=bat.encode("utf-8"), media_type="application/octet-stream", headers={"Content-Disposition": 'attachment; filename="mount_vaultgrid_Z.bat"'})
+
+
+@app.api_route("/webdav", methods=["OPTIONS", "PROPFIND", "MKCOL", "GET", "HEAD", "PUT", "MOVE", "DELETE"])
+@app.api_route("/webdav/{path:path}", methods=["OPTIONS", "PROPFIND", "MKCOL", "GET", "HEAD", "PUT", "MOVE", "DELETE"])
+async def webdav_handler(request: Request, path: str = ""):
+    if request.method == "OPTIONS":
+        return Response(status_code=200, headers={"DAV": "1, 2", "Allow": "OPTIONS, PROPFIND, MKCOL, GET, HEAD, PUT, MOVE, DELETE"})
+    dav_user = _webdav_auth(request)
+    clean_name = urllib.parse.unquote(path).strip("/")
+
+    if request.method == "PROPFIND":
+        items = [f for f in STATE["files"] if not f.get("trashed")]
+        xml_rows = ["<D:response><D:href>/webdav/</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>"]
+        for f in items:
+            href = "/webdav/" + urllib.parse.quote(f["name"]) + ("/" if f["type"] == "folder" else "")
+            if f["type"] == "folder":
+                xml_rows.append(f"<D:response><D:href>{href}</D:href><D:propstat><D:prop><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>")
+            else:
+                xml_rows.append(f"<D:response><D:href>{href}</D:href><D:propstat><D:prop><D:getcontentlength>{int(f.get('size_bytes',0))}</D:getcontentlength><D:resourcetype/></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>")
+        return Response(content=f'<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">{"".join(xml_rows)}</D:multistatus>', status_code=207, media_type="application/xml")
+
+    if request.method == "MKCOL" and clean_name:
+        fn = os.path.basename(clean_name)
+        if not any(f["name"] == fn and not f.get("trashed") for f in STATE["files"]):
+            STATE["files"].append({"id": f"fld_{uuid.uuid4().hex[:8]}", "name": fn, "type": "folder", "parent_id": None, "locked": False, "encrypted": False, "trashed": False, "acl": "team", "allowed_users": [], "tags": [], "share_token": "", "size_bytes": 0, "versions": [], "created_at": now_iso(), "updated_at": now_iso()})
+            save_state(STATE, sync_hf=True)
+        return Response(status_code=201)
+
+    if request.method in ("GET", "HEAD") and clean_name:
+        bn = os.path.basename(clean_name)
+        item = next((f for f in STATE["files"] if f["type"] == "file" and not f.get("trashed") and f["name"] == bn), None)
+        if not item:
+            raise HTTPException(status_code=404)
+        return _stream_file_item(item, pin=dav_user.get("pin", "1234"))
+
+    if request.method == "PUT" and clean_name:
+        bn = os.path.basename(clean_name)
+        raw = await request.body()
+        fid = f"file_{uuid.uuid4().hex[:8]}"
+        lp = os.path.join(LOCAL_BLOB_DIR, f"{fid}_{bn}")
+        with open(lp, "wb") as fp:
+            fp.write(raw)
+        hf_info = _upload_blob_with_raid1(lp, fid, bn, raid1=is_folder_raid1(None))
+        replaced = [f["id"] for f in STATE["files"] if f.get("name") == bn and not f.get("trashed")]
+        STATE["files"] = [f for f in STATE["files"] if not (f.get("name") == bn and not f.get("trashed"))]
+        if replaced:
+            _delete_vfs_from_supabase(replaced)
+        STATE["files"].append({
+            "id": fid, "name": bn, "type": "file", "mime": mimetypes.guess_type(bn)[0] or "application/octet-stream",
+            "parent_id": None, "slug": bn.lower().rsplit(".", 1)[0], "locked": False, "encrypted": False, "trashed": False,
+            "acl": "private", "allowed_users": [], "tags": ["webdav"], "share_token": uuid.uuid4().hex[:10],
+            "size_bytes": len(raw), "hf_repo": hf_info["hf_repo"], "hf_path": hf_info["hf_path"],
+            "mirror_repo": hf_info["mirror_repo"], "mirror_path": hf_info["mirror_path"],
+            "local_path": lp, "versions": [], "created_at": now_iso(), "updated_at": now_iso(),
+        })
+        add_audit(dav_user["username"], "WEBDAV_PUT", "INFO", f"WebDAV upload '{bn}'")
+        save_state(STATE, sync_hf=True)
+        return Response(status_code=201)
+
+    if request.method == "MOVE" and clean_name:
+        dest = os.path.basename(urllib.parse.unquote(urllib.parse.urlparse(request.headers.get("Destination", "")).path).strip("/"))
+        item = next((f for f in STATE["files"] if not f.get("trashed") and f["name"] == os.path.basename(clean_name)), None)
+        if not item or not dest:
+            raise HTTPException(status_code=404)
+        item["name"] = dest
+        save_state(STATE, sync_hf=True)
+        return Response(status_code=201)
+
+    if request.method == "DELETE" and clean_name:
+        bn = os.path.basename(clean_name)
+        for f in STATE["files"]:
+            if f.get("name") == bn and not f.get("trashed"):
+                f["trashed"] = True
+        save_state(STATE, sync_hf=True)
+        return Response(status_code=204)
+
+    return Response(status_code=200)
+
+
+# --- UŽIVATELÉ, ÚČET, OTA & FLEET CONTROL ---
+@app.post("/api/users/create")
+async def users_create_api(request: Request):
+    u = require_user(request)
+    if u.get("role") not in ("admin", "superadmin"):
+        raise HTTPException(status_code=403)
+    body = await request.json()
+    uname = (body.get("username") or "").strip()
+    if not uname:
+        raise HTTPException(status_code=400)
+    sb_create_user(uname, (body.get("display_name") or uname).strip(), body.get("password") or "123456", role=body.get("role", "member"), email=body.get("email", ""))
+    add_audit(u["username"], "USER_CREATE", "INFO", f"Vytvořen uživatel '{uname}'")
+    return {"ok": True}
+
+
+@app.post("/api/users/role")
+async def users_role_api(request: Request):
+    u = require_user(request)
+    if u.get("role") not in ("admin", "superadmin"):
+        raise HTTPException(status_code=403)
+    body = await request.json()
+    uname, role = (body.get("username") or "").strip(), body.get("role", "member")
+    if supabase:
+        try:
+            supabase.table("users").update({"role": role}).eq("username", uname).execute()
+        except Exception:
+            pass
+    for lu in STATE.get("local_users", []):
+        if lu["username"] == uname:
+            lu["role"] = role
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/users/quota")
+async def users_quota_api(request: Request):
+    u = require_user(request)
+    if u.get("role") not in ("admin", "superadmin"):
+        raise HTTPException(status_code=403)
+    body = await request.json()
+    STATE.setdefault("user_quotas_mb", {})[body.get("username")] = int(float(body.get("quota_gb") or 0) * 1024)
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/account/update")
+async def account_update_api(request: Request):
+    user = require_user(request)
+    body = await request.json()
+    if body.get("language") in I18N:
+        STATE["config"]["language"] = body["language"]
+    if body.get("theme"):
+        STATE["config"]["theme"] = body["theme"]
+    if supabase:
+        try:
+            supabase.table("users").update({"display_name": body.get("display_name", user.get("display_name")), "pin": body.get("pin", user.get("pin", "1234"))}).eq("username", user["username"]).execute()
+        except Exception:
+            pass
+    for lu in STATE.get("local_users", []):
+        if lu["username"] == user["username"]:
+            lu["display_name"] = body.get("display_name", lu["display_name"])
+            lu["language"] = body.get("language", lu.get("language", "cs"))
+            lu["theme"] = body.get("theme", lu.get("theme", "dark"))
+            lu["pin"] = body.get("pin", lu.get("pin", "1234"))
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/account/factory-reset")
+def factory_reset_route(request: Request):
+    user = require_user(request)
+    if user.get("role") not in ("admin", "superadmin"):
+        raise HTTPException(status_code=403)
+    STATE["config"]["setup_completed"] = False
+    save_state(STATE, sync_hf=True)
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie("vg_session")
+    return resp
+
+
+@app.post("/api/ota/publish")
+async def ota_publish_route(request: Request):
+    user = require_user(request)
+    if not (IS_MASTER_NODE or user.get("role") == "superadmin"):
+        raise HTTPException(status_code=403)
+    body = await request.json()
+    ver = body.get("version", OTA_VERSION_DEFAULT)
+    STATE["config"]["ota_version"] = ver
+    STATE["config"]["ota_notes"] = body.get("changelog", "")
+    for nid, n in STATE.get("fleet_nodes", {}).items():
+        if nid != "master":
+            n["force_ota_sync"] = True
+            n["ota_version"] = ver
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/ota/sync")
+def ota_sync_route(request: Request):
+    require_user(request)
+    return {"ok": True, "ota_version": STATE["config"].get("ota_version")}
+
+
+@app.post("/api/subscription/request-upgrade")
+async def sub_upgrade_route(request: Request):
+    require_user(request)
+    body = await request.json()
+    order = {"id": f"ord_{uuid.uuid4().hex[:6]}", "node_id": NODE_ID, "requested_plan": body.get("requested_plan", "pro"), "status": "pending", "created_at": now_iso()}
+    if supabase:
+        try:
+            supabase.table("fleet_orders").upsert(order, on_conflict="id").execute()
+        except Exception:
+            pass
+    if IS_MASTER_NODE:
+        STATE.setdefault("fleet_orders", []).insert(0, order)
+        save_state(STATE, sync_hf=True)
+    else:
+        m = (STATE["config"].get("fleet_master_url") or FLEET_MASTER_URL).strip().rstrip("/")
+        if m:
+            _post_json_quiet(f"{m}/api/fleet/orders", order)
+    return {"ok": True}
+
+
+def _verify_fleet(request: Request) -> None:
+    if FLEET_SYNC_TOKEN and not hmac.compare_digest(request.headers.get("X-Fleet-Token", "").encode("utf-8"), FLEET_SYNC_TOKEN.encode("utf-8")):
+        raise HTTPException(status_code=401)
+
+
+@app.post("/api/fleet/heartbeat")
+async def fleet_hb(request: Request):
+    _verify_fleet(request)
+    body = await request.json()
+    nid = (body.get("node_id") or "").strip().lower()
+    nodes = STATE.setdefault("fleet_nodes", {})
+    ex = nodes.get(nid, {})
+    directive = {
+        "plan": ex.get("plan") or body.get("plan", "free"),
+        "quota_mb": ex.get("quota_mb") or body.get("quota_mb", 2048),
+        "modules": ex.get("modules") or body.get("modules", []),
+        "force_reset": bool(ex.get("force_reset", False)),
+        "force_ota_sync": bool(ex.get("force_ota_sync", False)),
+        "ota_version": STATE["config"].get("ota_version", OTA_VERSION_DEFAULT),
+    }
+    body.update({"plan": directive["plan"], "quota_mb": directive["quota_mb"], "modules": directive["modules"], "force_reset": False, "force_ota_sync": False, "last_seen": now_iso()})
+    nodes[nid] = body
+    if supabase:
+        try:
+            supabase.table("fleet_nodes").upsert(body, on_conflict="node_id").execute()
+        except Exception:
+            pass
+    save_state(STATE, sync_hf=False)
+    return {"ok": True, "directive": directive}
+
+
+@app.post("/api/fleet/orders")
+async def fleet_orders_rx(request: Request):
+    _verify_fleet(request)
+    order = await request.json()
+    order.setdefault("status", "pending")
+    if supabase:
+        try:
+            supabase.table("fleet_orders").upsert(order, on_conflict="id").execute()
+        except Exception:
+            pass
+    STATE.setdefault("fleet_orders", []).insert(0, order)
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/fleet/error")
+async def fleet_error_rx(request: Request):
+    _verify_fleet(request)
+    entry = await request.json()
+    if supabase:
+        try:
+            supabase.table("fleet_errors").upsert(entry, on_conflict="id").execute()
+        except Exception:
+            pass
+    STATE.setdefault("fleet_errors", []).insert(0, entry)
+    STATE["fleet_errors"] = STATE["fleet_errors"][:100]
+    save_state(STATE, sync_hf=False)
+    return {"ok": True}
+
+
+@app.post("/api/fleet/nodes/provision")
+async def fleet_provision(request: Request):
+    u = require_user(request)
+    if not (IS_MASTER_NODE or u.get("role") == "superadmin"):
+        raise HTTPException(status_code=403)
+    body = await request.json()
+    nid = (body.get("node_id") or "novy-uzel").strip().lower()
+    plan = body.get("plan", "free") if body.get("plan") in PLANS else "free"
+    node_obj = {
+        "node_id": nid, "instance_name": body.get("instance_name") or f"VaultGrid ({nid})",
+        "edition": DEFAULT_EDITION_TAG, "base_url": body.get("base_url") or f"https://{nid}.onrender.com",
+        "plan": plan, "quota_mb": PLANS[plan]["quota_mb"], "modules": PLANS[plan]["modules"],
+        "status": "setup_pending", "version": APP_VERSION, "ota_version": STATE["config"].get("ota_version", OTA_VERSION_DEFAULT),
+        "storage_used_mb": 0, "users_count": 0, "files_count": 0,
+        "force_reset": False, "force_ota_sync": False, "last_seen": now_iso(),
+    }
+    STATE.setdefault("fleet_nodes", {})[nid] = node_obj
+    if supabase:
+        try:
+            supabase.table("fleet_nodes").upsert(node_obj, on_conflict="node_id").execute()
+        except Exception:
+            pass
+    save_state(STATE, sync_hf=True)
+    master_url = PUBLIC_URL or "https://vault-grid.onrender.com"
+    env_block = (
+        f"NODE_ID={nid}\nFLEET_MASTER_URL={master_url}\nFLEET_SYNC_TOKEN={FLEET_SYNC_TOKEN}\n"
+        f"SUPABASE_URL={SUPABASE_URL or '<tvuj_supabase_url>'}\nSUPABASE_KEY={SUPABASE_KEY or '<tvuj_supabase_key>'}\n"
+        f"HF_TOKEN={HF_TOKEN or '<tvuj_hf_token>'}\nHF_REPO_ID={HF_REPO_ID}\n"
+    )
+    return {"ok": True, "env_block": env_block}
+
+
+@app.post("/api/fleet/nodes/update")
+async def fleet_node_upd(request: Request):
+    u = require_user(request)
+    if not (IS_MASTER_NODE or u.get("role") == "superadmin"):
+        raise HTTPException(status_code=403)
+    body = await request.json()
+    nid = (body.get("node_id") or "").strip().lower()
+    node = STATE.setdefault("fleet_nodes", {}).get(nid)
+    if not node:
+        raise HTTPException(status_code=404)
+    plan = body.get("plan", node.get("plan", "free"))
+    if plan in PLANS:
+        node["plan"] = plan
+        node["quota_mb"] = PLANS[plan]["quota_mb"]
+        node["modules"] = PLANS[plan]["modules"]
+    if body.get("force_reset"):
+        node["force_reset"] = True
+        node["status"] = "setup_pending"
+    if supabase:
+        try:
+            supabase.table("fleet_nodes").upsert(node, on_conflict="node_id").execute()
+        except Exception:
+            pass
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+@app.post("/api/fleet/orders/resolve")
+async def fleet_order_res(request: Request):
+    u = require_user(request)
+    if not (IS_MASTER_NODE or u.get("role") == "superadmin"):
+        raise HTTPException(status_code=403)
+    body = await request.json()
+    oid = body.get("order_id")
+    STATE["fleet_orders"] = [o for o in STATE.get("fleet_orders", []) if o.get("id") != oid]
+    if supabase and oid:
+        try:
+            supabase.table("fleet_orders").update({"status": "approved", "resolved_at": now_iso()}).eq("id", oid).execute()
+        except Exception:
+            pass
+    nid, plan = body.get("node_id"), body.get("plan", "pro")
+    if nid in STATE.get("fleet_nodes", {}) and plan in PLANS:
+        STATE["fleet_nodes"][nid]["plan"] = plan
+        STATE["fleet_nodes"][nid]["quota_mb"] = PLANS[plan]["quota_mb"]
+        STATE["fleet_nodes"][nid]["modules"] = PLANS[plan]["modules"]
+        if supabase:
+            try:
+                supabase.table("fleet_nodes").upsert(STATE["fleet_nodes"][nid], on_conflict="node_id").execute()
+            except Exception:
+                pass
+    save_state(STATE, sync_hf=True)
+    return {"ok": True}
+
+
+if __name__ == "__main__":
+    import uvicorn
+    uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
