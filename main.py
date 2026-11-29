@@ -4904,17 +4904,35 @@ async def users_create_api(request: Request):
 async def users_role_api(request: Request):
     u = require_user(request)
     if u.get("role") not in ("admin", "superadmin"):
-        raise HTTPException(status_code=403)
+        raise HTTPException(status_code=403, detail="Nedostatečná práva")
     body = await request.json()
-    uname, role = (body.get("username") or "").strip(), body.get("role", "member")
+    uname = (body.get("username") or "").strip()
+    role = (body.get("role") or "member").strip().lower()
+    allowed_roles = ("superadmin", "admin", "editor", "teacher", "student", "member") if IS_MASTER_NODE else ("admin", "editor", "teacher", "student", "member")
+    if role not in allowed_roles:
+        raise HTTPException(status_code=400, detail="Nepovolená role pro tento uzel")
+
     if supabase:
         try:
-            supabase.table("users").update({"role": role}).eq("username", uname).execute()
-        except Exception:
-            pass
-    for lu in STATE.get("local_users", []):
-        if lu["username"] == uname:
-            lu["role"] = role
+            supabase.table("users").update({"role": role}).eq("username", uname).eq("node_id", NODE_ID).execute()
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"Chyba DB: {exc}")
+        if IS_MASTER_NODE:
+            try:
+                nxt_role = "admin" if role in ("admin", "superadmin") else "uzivatel"
+                supabase.table("nxt_users").update({"role": nxt_role}).eq("username", uname).execute()
+            except Exception:
+                pass
+
+    lu = next((x for x in STATE.get("local_users", []) if x["username"].lower() == uname.lower()), None)
+    if lu:
+        lu["role"] = role
+    else:
+        existing = next((x for x in sb_list_users() if x["username"].lower() == uname.lower()), None)
+        if existing:
+            STATE.setdefault("local_users", []).append({**existing, "role": role, "node_id": NODE_ID})
+
+    add_audit(u["username"], "USER_ROLE", "INFO", f"Role '{uname}' -> {role}")
     save_state(STATE, sync_hf=True)
     return {"ok": True}
 
