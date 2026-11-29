@@ -5,3 +5,4 @@ supabase
 huggingface_hub
 pypdf
 Pillow
+websockets
