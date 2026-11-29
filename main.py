@@ -1810,6 +1810,7 @@ WORKSTATION_HTML = r"""<!DOCTYPE html>
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
           <span class="pill pill-ok" id="ui-user-pill">SuperAdmin</span>
           <button class="btn btn-sm" id="btn-pwa-install" style="display:none;" onclick="installPwa()">Instalovat App</button>
+          <a class="btn btn-sm btn-primary" href="/desktop">OS Desktop</a>
           <button class="btn btn-sm" onclick="goView('vaultai')">VaultAI</button>
           <button class="btn btn-sm" onclick="goView('warpdrop')">WarpDrop P2P</button>
           <button class="btn btn-sm" onclick="goView('webdav')">Disk Z:\</button>
@@ -5204,7 +5205,46 @@ async def fleet_order_res(request: Request):
     save_state(STATE, sync_hf=True)
     return {"ok": True}
 
+# ==============================================================================
+# 13. MODULÁRNÍ ROZŠÍŘENÍ (REALTIME WS, WIN11 AGENT, SAAS BILLING, OS DESKTOP)
+# ==============================================================================
+try:
+    from app.realtime import register_realtime
+    from app.desktop_agent import register_desktop_agent
+    from app.saas_billing import register_saas_billing
+    from app.desktop_os_ui import register_desktop_os_ui
 
+    _APP_CTX = {
+        "STATE": STATE,
+        "STATE_LOCK": STATE_LOCK,
+        "PLANS": PLANS,
+        "NODE_ID": NODE_ID,
+        "IS_MASTER_NODE": IS_MASTER_NODE,
+        "PUBLIC_URL": PUBLIC_URL,
+        "APP_VERSION": APP_VERSION,
+        "save_state": save_state,
+        "add_audit": add_audit,
+        "now_iso": now_iso,
+        "require_user": require_user,
+        "current_user": current_user,
+        "verify_session": verify_session,
+        "resolve_api_token": resolve_api_token,
+        "_provision_node_core": _provision_node_core,
+        "_ensure_folder_path": _ensure_folder_path,
+        "_upload_blob_with_raid1": _upload_blob_with_raid1,
+        "_read_item_bytes": _read_item_bytes,
+        "_folder_path_str": _folder_path_str,
+        "is_folder_raid1": is_folder_raid1,
+        "index_item_for_ai": index_item_for_ai,
+        "supabase": supabase,
+        "hf_api": hf_api,
+    }
+    WS_HUB = register_realtime(app, _APP_CTX)
+    register_desktop_agent(app, _APP_CTX)
+    register_saas_billing(app, _APP_CTX)
+    register_desktop_os_ui(app, _APP_CTX)
+except Exception as mod_exc:
+    print(f"[VaultGrid Modules Warning] {mod_exc}")
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
