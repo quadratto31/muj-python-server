@@ -350,13 +350,19 @@ def _normalize_user_row(r: Dict[str, Any], table_name: str) -> Optional[Dict[str
 def sb_list_users() -> List[Dict[str, Any]]:
     users: List[Dict[str, Any]] = []
     if supabase:
-        for table_name in ("users", "nxt_users", "profiles", "accounts"):
+        # Klientské uzly čtou STRIKTNĚ jen své uživatele z tabulky users (podle node_id == NODE_ID)
+        tables = ("users", "nxt_users") if IS_MASTER_NODE else ("users",)
+        for table_name in tables:
             try:
-                res = supabase.table(table_name).select("*").limit(2000).execute()
+                q = supabase.table(table_name).select("*")
+                if table_name == "users":
+                    q = q.eq("node_id", NODE_ID)
+                res = q.limit(2000).execute()
                 for r in (res.data or []):
-                    row_node = str(r.get("node_id") or "").strip().lower()
-                    if not IS_MASTER_NODE and row_node and row_node not in (NODE_ID, "global", "all"):
-                        continue
+                    if table_name == "users":
+                        row_node = str(r.get("node_id") or "").strip().lower()
+                        if row_node != NODE_ID:
+                            continue
                     norm = _normalize_user_row(r, table_name)
                     if norm and not any(u["username"].lower() == norm["username"].lower() for u in users):
                         users.append(norm)
@@ -364,6 +370,8 @@ def sb_list_users() -> List[Dict[str, Any]]:
                 continue
 
     for lu in STATE.get("local_users", []):
+        if str(lu.get("node_id") or NODE_ID).strip().lower() != NODE_ID:
+            continue
         idx = next((i for i, u in enumerate(users) if u["username"].lower() == lu["username"].lower()), None)
         if idx is None:
             safe_lu = dict(lu)
@@ -372,7 +380,8 @@ def sb_list_users() -> List[Dict[str, Any]]:
             safe_lu["source"] = "node_local"
             users.append(safe_lu)
         else:
-            if lu.get("totp_enabled") and not users[idx].get("totp_enabled"):
+            users[idx]["role"] = str(lu.get("role") or users[idx]["role"])
+            if lu.get("totp_enabled"):
                 users[idx]["totp_enabled"] = True
                 users[idx]["totp_secret"] = lu.get("totp_secret", "")
 
@@ -388,6 +397,53 @@ def sb_list_users() -> List[Dict[str, Any]]:
 
 
 def sb_authenticate(username_or_email: str, password: str) -> Optional[Dict[str, Any]]:
+    ident = username_or_email.strip().lower()
+    if not ident:
+        return None
+
+    if IS_MASTER_NODE and ident == MASTER_ADMIN_USER.lower() and hmac.compare_digest(password.encode("utf-8"), MASTER_ADMIN_PASS.encode("utf-8")):
+        found = next((u for u in sb_list_users() if u["username"].lower() == ident), None)
+        if found:
+            found["role"] = "superadmin"
+            return found
+
+    if supabase:
+        tables = ("users", "nxt_users") if IS_MASTER_NODE else ("users",)
+        for table_name in tables:
+            try:
+                q = supabase.table(table_name).select("*")
+                if table_name == "users":
+                    q = q.eq("node_id", NODE_ID)
+                res = q.limit(2000).execute()
+                for r in (res.data or []):
+                    if table_name == "users" and str(r.get("node_id") or "").strip().lower() != NODE_ID:
+                        continue
+                    uname = str(r.get("username") or "").strip().lower()
+                    email = str(r.get("email") or "").strip().lower()
+                    if ident in (uname, email):
+                        stored_pw = str(r.get("password_hash") or r.get("password") or r.get("pass") or "")
+                        if check_password_match(password, stored_pw):
+                            norm = _normalize_user_row(r, table_name)
+                            if norm:
+                                lu = next((x for x in STATE.get("local_users", []) if x["username"].lower() == norm["username"].lower()), None)
+                                if lu:
+                                    norm["role"] = str(lu.get("role") or norm["role"])
+                                    if lu.get("totp_enabled"):
+                                        norm["totp_enabled"] = True
+                                        norm["totp_secret"] = lu.get("totp_secret", "")
+                            return norm
+            except Exception:
+                continue
+
+    for lu in STATE.get("local_users", []):
+        if str(lu.get("node_id") or NODE_ID).strip().lower() != NODE_ID:
+            continue
+        if ident in (lu["username"].lower(), lu.get("email", "").lower()):
+            if check_password_match(password, lu.get("password_hash", "")):
+                safe_lu = dict(lu)
+                safe_lu["role"] = str(safe_lu.get("role") or "member")
+                return safe_lu
+
     ident = username_or_email.strip().lower()
     if not ident:
         return None
