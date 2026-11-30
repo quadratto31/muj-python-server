@@ -130,6 +130,7 @@ DESKTOP_OS_HTML = r"""<!DOCTYPE html>
       <div class="d-icon" onclick="openApp('agent')"><div class="d-icon-box">💻</div><span>Win11 Agent</span></div>
       <div class="d-icon" onclick="openApp('mypc')"><div class="d-icon-box">🖥️</div><span>Moje PC</span></div>
       <div class="d-icon" onclick="window.open('/photos', '_blank')"><div class="d-icon-box">📸</div><span>VaultPhotos</span></div>
+      <div class="d-icon" onclick="window.open('/photos', '_blank')"><div class="d-icon-box">📸</div><span>VaultPhotos</span></div>
       <div class="d-icon" onclick="openApp('omv')"><div class="d-icon-box">⚙️</div><span>OMV Klasik</span></div>
     </div>
   </main>
@@ -327,6 +328,7 @@ DESKTOP_OS_HTML = r"""<!DOCTYPE html>
         ); else if (id === 'agent') {
         createWindow('agent', 'Windows 11 Sync & Tray Agent', 480, 300, `
           <p style="color:var(--muted); margin-top:0;">Stáhněte si obousměrného synchronizačního klienta pro Windows 11 (PC ↔ Cloud + Tray lišta + Auto-Mount disku Z:\\):</p>
+          <a href="/api/agent/download-exe" class="btn btn-primary" style="margin-bottom:8px;">⬇️ Stáhnout VaultGrid-Agent.exe (Windows 11)</a><br>
           <a href="/api/agent/download-exe" class="btn btn-primary" style="margin-bottom:8px;">⬇️ Stáhnout VaultGrid-Agent.exe (Windows 11)</a><br>
           <a href="/api/agent/download-windows-sync" download="vaultgrid_win_agent.py" class="btn btn-primary">Stáhnout vaultgrid_win_agent.py</a>
           <pre style="margin-top:12px; padding:10px; background:rgba(0,0,0,0.35); border-radius:8px; font-size:11.5px; overflow-x:auto;">pip install pystray pillow\npython vaultgrid_win_agent.py --mount-z</pre>
