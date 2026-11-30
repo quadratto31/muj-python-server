@@ -128,6 +128,7 @@ DESKTOP_OS_HTML = r"""<!DOCTYPE html>
       <div class="d-icon" onclick="openApp('store')"><div class="d-icon-box">🛍️</div><span>VaultStore</span></div>
       <div class="d-icon" onclick="openApp('chat')"><div class="d-icon-box">💬</div><span>Live Chat</span></div>
       <div class="d-icon" onclick="openApp('agent')"><div class="d-icon-box">💻</div><span>Win11 Agent</span></div>
+      <div class="d-icon" onclick="openApp('mypc')"><div class="d-icon-box">🖥️</div><span>Moje PC</span></div>
       <div class="d-icon" onclick="openApp('omv')"><div class="d-icon-box">⚙️</div><span>OMV Klasik</span></div>
     </div>
   </main>
@@ -319,7 +320,10 @@ DESKTOP_OS_HTML = r"""<!DOCTYPE html>
           <pre id="os-cli-out" style="height:260px; overflow-y:auto; background:#02050c; color:#38bdf8; padding:10px; border-radius:8px; margin:0 0 8px;">VaultGrid OS Desktop Shell\n</pre>
           <div style="display:flex; gap:6px;"><input class="inp" id="os-cli-in" placeholder="help" onkeydown="if(event.key==='Enter') runOsCli()"><button class="btn btn-primary" onclick="runOsCli()">Spustit</button></div>
         `);
-      } else if (id === 'agent') {
+      } } else if (id === 'mypc') {
+        createWindow('mypc', 'Moje PC (Vzdálený přístup Bridge 2.0)', 980, 620,
+          `<iframe src="/my-pc" style="width:100%;height:100%;border:none;border-radius:8px;"></iframe>`
+        ); else if (id === 'agent') {
         createWindow('agent', 'Windows 11 Sync & Tray Agent', 480, 300, `
           <p style="color:var(--muted); margin-top:0;">Stáhněte si obousměrného synchronizačního klienta pro Windows 11 (PC ↔ Cloud + Tray lišta + Auto-Mount disku Z:\\):</p>
           <a href="/api/agent/download-windows-sync" download="vaultgrid_win_agent.py" class="btn btn-primary">Stáhnout vaultgrid_win_agent.py</a>
