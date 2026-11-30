@@ -1868,6 +1868,8 @@ WORKSTATION_HTML = r"""<!DOCTYPE html>
           <button class="btn btn-sm" id="btn-pwa-install" style="display:none;" onclick="installPwa()">Instalovat App</button>
           <a class="btn btn-sm btn-primary" href="/desktop">OS Desktop</a>
           <a class="btn btn-sm" href="/my-pc">Moje PC</a>
+          <a class="btn btn-sm" href="/photos">Mobilní Fotky</a>
+          <a class="btn btn-sm btn-primary" href="/api/agent/download-exe">Stáhnout .EXE</a>
           <button class="btn btn-sm" onclick="goView('vaultai')">VaultAI</button>
           <button class="btn btn-sm" onclick="goView('warpdrop')">WarpDrop P2P</button>
           <button class="btn btn-sm" onclick="goView('webdav')">Disk Z:\</button>
@@ -5289,6 +5291,7 @@ try:
     from app.saas_billing import register_saas_billing
     from app.desktop_os_ui import register_desktop_os_ui
     from app.pc_bridge import register_pc_bridge
+    from app.mesh_photos import register_mesh_photos
 
     _APP_CTX = {
         "STATE": STATE,
@@ -5320,6 +5323,7 @@ try:
     register_saas_billing(app, _APP_CTX)
     register_desktop_os_ui(app, _APP_CTX)
     register_pc_bridge(app, _APP_CTX)
+    register_mesh_photos(app, _APP_CTX)
 except Exception as mod_exc:
     print(f"[VaultGrid Modules Warning] {mod_exc}")
 if __name__ == "__main__":
