@@ -5287,47 +5287,56 @@ async def fleet_order_res(request: Request):
 # ==============================================================================
 # 13. MODULÁRNÍ ROZŠÍŘENÍ (REALTIME WS, WIN11 AGENT, SAAS BILLING, OS DESKTOP)
 # ==============================================================================
-try:
-    from app.realtime import register_realtime
-    from app.desktop_agent import register_desktop_agent
-    from app.saas_billing import register_saas_billing
-    from app.desktop_os_ui import register_desktop_os_ui
-    from app.pc_bridge import register_pc_bridge
-    from app.mesh_photos import register_mesh_photos
+MODULE_STATUS: Dict[str, str] = {}
 
-    _APP_CTX = {
-        "STATE": STATE,
-        "STATE_LOCK": STATE_LOCK,
-        "PLANS": PLANS,
-        "NODE_ID": NODE_ID,
-        "IS_MASTER_NODE": IS_MASTER_NODE,
-        "PUBLIC_URL": PUBLIC_URL,
-        "APP_VERSION": APP_VERSION,
-        "save_state": save_state,
-        "add_audit": add_audit,
-        "now_iso": now_iso,
-        "require_user": require_user,
-        "current_user": current_user,
-        "verify_session": verify_session,
-        "resolve_api_token": resolve_api_token,
-        "_provision_node_core": _provision_node_core,
-        "_ensure_folder_path": _ensure_folder_path,
-        "_upload_blob_with_raid1": _upload_blob_with_raid1,
-        "_read_item_bytes": _read_item_bytes,
-        "_folder_path_str": _folder_path_str,
-        "is_folder_raid1": is_folder_raid1,
-        "index_item_for_ai": index_item_for_ai,
-        "supabase": supabase,
-        "hf_api": hf_api,
-    }
-    WS_HUB = register_realtime(app, _APP_CTX)
-    register_desktop_agent(app, _APP_CTX)
-    register_saas_billing(app, _APP_CTX)
-    register_desktop_os_ui(app, _APP_CTX)
-    register_pc_bridge(app, _APP_CTX)
-    register_mesh_photos(app, _APP_CTX)
-except Exception as mod_exc:
-    print(f"[VaultGrid Modules Warning] {mod_exc}")
+_APP_CTX = {
+    "STATE": STATE,
+    "STATE_LOCK": STATE_LOCK,
+    "PLANS": PLANS,
+    "NODE_ID": NODE_ID,
+    "IS_MASTER_NODE": IS_MASTER_NODE,
+    "PUBLIC_URL": PUBLIC_URL,
+    "APP_VERSION": APP_VERSION,
+    "save_state": save_state,
+    "add_audit": add_audit,
+    "now_iso": now_iso,
+    "require_user": require_user,
+    "current_user": current_user,
+    "verify_session": verify_session,
+    "resolve_api_token": resolve_api_token,
+    "_provision_node_core": _provision_node_core,
+    "_ensure_folder_path": _ensure_folder_path,
+    "_upload_blob_with_raid1": _upload_blob_with_raid1,
+    "_read_item_bytes": _read_item_bytes,
+    "_folder_path_str": _folder_path_str,
+    "is_folder_raid1": is_folder_raid1,
+    "index_item_for_ai": index_item_for_ai,
+    "supabase": supabase,
+    "hf_api": hf_api,
+}
+
+for _mod_name, _import_path, _fn_name in (
+    ("realtime", "app.realtime", "register_realtime"),
+    ("desktop_agent", "app.desktop_agent", "register_desktop_agent"),
+    ("saas_billing", "app.saas_billing", "register_saas_billing"),
+    ("desktop_os_ui", "app.desktop_os_ui", "register_desktop_os_ui"),
+    ("pc_bridge", "app.pc_bridge", "register_pc_bridge"),
+    ("mesh_photos", "app.mesh_photos", "register_mesh_photos"),
+):
+    try:
+        _mod = __import__(_import_path, fromlist=[_fn_name])
+        _res = getattr(_mod, _fn_name)(app, _APP_CTX)
+        if _mod_name == "realtime":
+            WS_HUB = _res
+        MODULE_STATUS[_mod_name] = "OK"
+    except Exception as _exc:
+        MODULE_STATUS[_mod_name] = f"ERROR: {_exc}"
+        print(f"[VaultGrid Module {_mod_name}] {_exc}")
+
+
+@app.get("/api/modules/status")
+def api_modules_status():
+    return {"node_id": NODE_ID, "modules": MODULE_STATUS}
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
