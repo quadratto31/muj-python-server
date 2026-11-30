@@ -266,5 +266,16 @@ if __name__ == "__main__":
             media_type="text/x-python",
             headers={"Content-Disposition": 'attachment; filename="vaultgrid_win_agent.py"'},
         )
-
+@router.get("/api/agent/download-exe")
+    def download_win_exe(request: Request):
+        require_user(request)
+        from fastapi.responses import RedirectResponse
+        custom_url = os.getenv("AGENT_EXE_URL", "").strip()
+        if custom_url:
+            return RedirectResponse(url=custom_url, status_code=302)
+        repo_url = os.getenv("RENDER_REPO_URL", "https://github.com/quadratto31/muj-python-server").strip().rstrip("/")
+        if repo_url.endswith(".git"):
+            repo_url = repo_url[:-4]
+        release_exe = f"{repo_url}/releases/download/agent-latest/VaultGrid-Agent.exe"
+        return RedirectResponse(url=release_exe, status_code=302)
     app.include_router(router)
