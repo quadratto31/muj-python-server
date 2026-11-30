@@ -129,6 +129,7 @@ DESKTOP_OS_HTML = r"""<!DOCTYPE html>
       <div class="d-icon" onclick="openApp('chat')"><div class="d-icon-box">💬</div><span>Live Chat</span></div>
       <div class="d-icon" onclick="openApp('agent')"><div class="d-icon-box">💻</div><span>Win11 Agent</span></div>
       <div class="d-icon" onclick="openApp('mypc')"><div class="d-icon-box">🖥️</div><span>Moje PC</span></div>
+      <div class="d-icon" onclick="window.open('/photos', '_blank')"><div class="d-icon-box">📸</div><span>VaultPhotos</span></div>
       <div class="d-icon" onclick="openApp('omv')"><div class="d-icon-box">⚙️</div><span>OMV Klasik</span></div>
     </div>
   </main>
