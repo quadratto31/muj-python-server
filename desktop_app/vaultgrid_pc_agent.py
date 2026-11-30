@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """
-VaultGrid PC Agent 2.0 for Windows 11
+VaultGrid PC Agent 2.1 for Windows 11
+- Auto-Updater přímo z GitHub Releases (agent-latest)
 - Samo-instalátor + Auto-Start + Pravé tlačítko v Průzkumníku
 - WebSocket tunel (/ws/pc-bridge): 4K streaming z PC, Živá obrazovka, PowerShell, Správce úloh, Zamknout/Uspat
 - Auto WebDAV Z:\ + Obousměrná synchronizace (PC <-> Cloud) + Tray ikona
@@ -18,6 +19,7 @@ import base64
 import asyncio
 import hashlib
 import argparse
+import tempfile
 import threading
 import subprocess
 import webbrowser
@@ -29,6 +31,8 @@ from tkinter import ttk, filedialog, messagebox
 if os.name == "nt":
     import winreg
 
+AGENT_VERSION = "2.1.0"
+DEFAULT_GITHUB_REPO = "quadratto31/muj-python-server"
 APP_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "VaultGrid")
 os.makedirs(APP_DIR, exist_ok=True)
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
@@ -50,6 +54,8 @@ def load_cfg() -> dict:
         "sync_dir": os.path.join(os.path.expanduser("~"), "VaultGridSync"),
         "share_all_drives": True,
         "auto_mount_z": False,
+        "github_repo": DEFAULT_GITHUB_REPO,
+        "release_stamp": "",
     }
     if os.path.exists(CONFIG_PATH):
         try:
@@ -63,6 +69,60 @@ def load_cfg() -> dict:
 def save_cfg(cfg: dict) -> None:
     with open(CONFIG_PATH, "w", encoding="utf-8") as f:
         json.dump(cfg, f, indent=2, ensure_ascii=False)
+
+
+def check_and_apply_update(silent: bool = False) -> None:
+    cfg = load_cfg()
+    repo = (cfg.get("github_repo") or DEFAULT_GITHUB_REPO).strip()
+    api_url = f"https://api.github.com/repos/{repo}/releases/tags/agent-latest"
+    try:
+        req = urllib.request.Request(api_url, headers={"User-Agent": "VaultGrid-Updater/2.1"})
+        with urllib.request.urlopen(req, timeout=10) as resp:
+            rel = json.loads(resp.read().decode("utf-8"))
+        assets = rel.get("assets") or []
+        exe_asset = next((a for a in assets if a.get("name") == "VaultGrid-Agent.exe"), None)
+        if not exe_asset:
+            if not silent:
+                messagebox.showinfo("Aktualizace", "Na GitHubu zatím nebyl nalezen balíček VaultGrid-Agent.exe.")
+            return
+        stamp = str(exe_asset.get("updated_at") or rel.get("published_at") or "")
+        if stamp and stamp == cfg.get("release_stamp"):
+            if not silent:
+                messagebox.showinfo("Aktualizace", f"Máte nejnovější verzi VaultGrid Agent ({AGENT_VERSION}).")
+            return
+
+        if not getattr(sys, "frozen", False):
+            if not silent:
+                messagebox.showinfo("Aktualizace", "Spouštíte ze zdrojového .py souboru — auto-update se aplikuje pouze u .EXE verze.")
+            return
+
+        if silent and not cfg.get("release_stamp"):
+            cfg["release_stamp"] = stamp
+            save_cfg(cfg)
+            return
+
+        if not messagebox.askyesno("Dostupná aktualizace", "Je dostupná nová verze VaultGrid-Agent.exe! Chcete ji stáhnout a automaticky aktualizovat?"):
+            return
+
+        dl_url = exe_asset["browser_download_url"]
+        new_exe = os.path.join(tempfile.gettempdir(), "VaultGrid-Agent.new.exe")
+        log_msg("Stahuji novou verzi VaultGrid-Agent.exe...")
+        urllib.request.urlretrieve(dl_url, new_exe)
+
+        cfg["release_stamp"] = stamp
+        save_cfg(cfg)
+
+        cur_exe = sys.executable
+        bat_path = os.path.join(tempfile.gettempdir(), "vg_self_update.bat")
+        with open(bat_path, "w", encoding="utf-8") as bf:
+            bf.write(f'@echo off\r\ntimeout /t 2 /nobreak >nul\r\nmove /y "{new_exe}" "{cur_exe}"\r\nstart "" "{cur_exe}"\r\ndel "%~f0"\r\n')
+
+        STOP_EVENT.set()
+        subprocess.Popen(["cmd", "/c", bat_path], creationflags=NO_WIN)
+        os._exit(0)
+    except Exception as exc:
+        if not silent:
+            messagebox.showerror("Aktualizace", f"Chyba kontroly aktualizací: {exc}")
 
 
 def get_windows_drives() -> list[str]:
@@ -149,7 +209,7 @@ def install_into_windows(cfg: dict) -> str:
             subprocess.run(["powershell", "-NoProfile", "-Command", ps], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WIN)
 
         log_msg("Nainstalováno do Windows (Auto-Start + Pravé tlačítko + Plocha).")
-        return "Úspěšně nainstalováno! Auto-Start i pravé tlačítko v Průzkumníku jsou aktivní."
+        return "Úspěšně nainstalováno! Auto-Start i pravé tlačítko myši v Průzkumníku jsou aktivní."
     except Exception as exc:
         return f"Chyba: {exc}"
 
@@ -219,8 +279,7 @@ def _is_path_allowed(path: str, cfg: dict) -> bool:
 
 
 def handle_rpc(msg: dict, cfg: dict) -> dict:
-    req_id = msg.get("req_id", "")
-    cmd = msg.get("cmd", "")
+    req_id, cmd = msg.get("req_id", ""), msg.get("cmd", "")
     try:
         if cmd == "ls":
             path = (msg.get("path") or "").strip()
@@ -248,8 +307,7 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
             path = msg.get("path", "")
             if not (_is_path_allowed(path, cfg) and os.path.isfile(path)):
                 return {"req_id": req_id, "ok": False, "error": "Soubor nenalezen"}
-            offset = int(msg.get("offset") or 0)
-            length = min(4 * 1024 * 1024, int(msg.get("length") or 1048576))
+            offset, length = int(msg.get("offset") or 0), min(4 * 1024 * 1024, int(msg.get("length") or 1048576))
             total_size = os.path.getsize(path)
             with open(path, "rb") as fp:
                 fp.seek(offset)
@@ -269,8 +327,7 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
             from PIL import ImageGrab
             img = ImageGrab.grab()
             if img.width > 1440:
-                ratio = 1440.0 / img.width
-                img = img.resize((1440, int(img.height * ratio)))
+                img = img.resize((1440, int(img.height * (1440.0 / img.width))))
             buf = io.BytesIO()
             img.convert("RGB").save(buf, format="JPEG", quality=68)
             return {"req_id": req_id, "ok": True, "b64": base64.b64encode(buf.getvalue()).decode("ascii")}
@@ -278,9 +335,8 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
         if cmd == "exec":
             ps_cmd = msg.get("command", "")
             res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], capture_output=True, text=True, timeout=18, creationflags=NO_WIN)
-            out = (res.stdout or "") + (res.stderr or "")
             log_msg(f"[PowerShell] {ps_cmd}")
-            return {"req_id": req_id, "ok": True, "output": out.strip() or "(bez výstupu)"}
+            return {"req_id": req_id, "ok": True, "output": ((res.stdout or "") + (res.stderr or "")).strip() or "(bez výstupu)"}
 
         if cmd == "procs":
             import psutil
@@ -288,8 +344,7 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
             for p in psutil.process_iter(["pid", "name", "memory_info"]):
                 try:
                     mi = p.info.get("memory_info")
-                    mem_mb = round((mi.rss / (1024 * 1024)), 1) if mi else 0
-                    procs.append({"pid": p.info["pid"], "name": p.info["name"] or "", "mem_mb": mem_mb})
+                    procs.append({"pid": p.info["pid"], "name": p.info["name"] or "", "mem_mb": round((mi.rss / (1024 * 1024)), 1) if mi else 0})
                 except Exception:
                     pass
             procs.sort(key=lambda x: x["mem_mb"], reverse=True)
@@ -299,18 +354,17 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
             import psutil
             pid = int(msg.get("pid") or 0)
             psutil.Process(pid).terminate()
-            log_msg(f"Ukončen proces PID {pid}")
             return {"req_id": req_id, "ok": True, "message": f"Proces {pid} ukončen."}
 
         if cmd == "lock_pc":
             if os.name == "nt":
                 ctypes.windll.user32.LockWorkStation()
-            return {"req_id": req_id, "ok": True, "message": "Počítač byl uzamčen."}
+            return {"req_id": req_id, "ok": True, "message": "Počítač uzamčen."}
 
         if cmd == "sleep_pc":
             if os.name == "nt":
                 subprocess.Popen("rundll32.exe powrprof.dll,SetSuspendState 0,1,0", shell=True, creationflags=NO_WIN)
-            return {"req_id": req_id, "ok": True, "message": "Počítač přechází do režimu spánku."}
+            return {"req_id": req_id, "ok": True, "message": "Přechod do spánku."}
 
         if cmd == "mount_webdav":
             return {"req_id": req_id, "ok": True, "message": mount_webdav_z(cfg.get("server_url", ""), cfg.get("username", "admin"))}
@@ -333,7 +387,7 @@ async def ws_bridge_loop() -> None:
         url = f"{ws_base}/ws/pc-bridge?token={tok}&pc={pc_name}"
         try:
             async with websockets.connect(url, max_size=64 * 1024 * 1024) as ws:
-                log_msg("Bridge 2.0 připojen k VaultGrid (/my-pc je ONLINE).")
+                log_msg("Bridge 2.1 připojen k VaultGrid (/my-pc je ONLINE).")
                 async def hb():
                     while not STOP_EVENT.is_set():
                         await ws.send(json.dumps({"type": "heartbeat", "stats": get_system_stats()}))
@@ -355,28 +409,28 @@ class VaultGridApp:
     def __init__(self, start_minimized: bool = False) -> None:
         self.cfg = load_cfg()
         self.root = tk.Tk()
-        self.root.title("VaultGrid PC Agent 2.0 — Windows 11")
-        self.root.geometry("690x560")
+        self.root.title(f"VaultGrid PC Agent v{AGENT_VERSION} — Windows 11")
+        self.root.geometry("720x580")
         self.root.configure(bg="#070b12")
         ttk.Style().theme_use("clam")
 
         frm = tk.Frame(self.root, bg="#070b12", padx=18, pady=14)
         frm.pack(fill="both", expand=True)
 
-        tk.Label(frm, text="⚡ VaultGrid PC Agent 2.0 (Windows 11)", fg="#38bdf8", bg="#070b12", font=("Segoe UI", 15, "bold")).pack(anchor="w")
-        tk.Label(frm, text="4K Streaming z PC • Živá obrazovka • Vzdálený PowerShell • Auto WebDAV Z:\\ • Sync", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w", pady=(0, 10))
+        tk.Label(frm, text=f"⚡ VaultGrid PC Agent v{AGENT_VERSION}", fg="#38bdf8", bg="#070b12", font=("Segoe UI", 15, "bold")).pack(anchor="w")
+        tk.Label(frm, text="Auto-Updater • 4K Streaming • Živá obrazovka • PowerShell • Auto WebDAV Z:\\ • Sync", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w", pady=(0, 10))
 
         self.vars = {}
         for label, key, secret in [
             ("URL VaultGrid serveru:", "server_url", False),
-            ("Osobní API Token (REST API & Tokeny):", "api_token", True),
-            ("Uživatelské jméno (pro WebDAV):", "username", False),
+            ("Osobní API Token:", "api_token", True),
+            ("Uživatelské jméno (WebDAV):", "username", False),
             ("Název tohoto PC:", "pc_name", False),
-            ("Lokální složka pro synchronizaci:", "sync_dir", False),
+            ("Lokální složka Sync:", "sync_dir", False),
         ]:
             row = tk.Frame(frm, bg="#070b12")
             row.pack(fill="x", pady=3)
-            tk.Label(row, text=label, fg="#cbd5e1", bg="#070b12", width=32, anchor="w").pack(side="left")
+            tk.Label(row, text=label, fg="#cbd5e1", bg="#070b12", width=28, anchor="w").pack(side="left")
             v = tk.StringVar(value=self.cfg.get(key, ""))
             self.vars[key] = v
             tk.Entry(row, textvariable=v, bg="#111928", fg="#f8fafc", insertbackground="#fff", show="*" if secret else "", relief="flat").pack(side="left", fill="x", expand=True, ipady=4, padx=4)
@@ -388,10 +442,11 @@ class VaultGridApp:
 
         btns = tk.Frame(frm, bg="#070b12")
         btns.pack(fill="x", pady=8)
-        tk.Button(btns, text="💾 Uložit & Připojit", command=self.save_and_connect, bg="#38bdf8", fg="#050a14", font=("Segoe UI", 9, "bold"), relief="flat", padx=10, pady=6).pack(side="left", padx=(0, 6))
-        tk.Button(btns, text="💿 Připojit disk Z:\\", command=self.do_mount_z, bg="#1e293b", fg="#f8fafc", relief="flat", padx=10, pady=6).pack(side="left", padx=(0, 6))
-        tk.Button(btns, text="⚙️ Nainstalovat do Windows", command=self.do_install, bg="#10b981", fg="#050a14", font=("Segoe UI", 9, "bold"), relief="flat", padx=10, pady=6).pack(side="left", padx=(0, 6))
-        tk.Button(btns, text="🌐 Otevřít /my-pc", command=lambda: webbrowser.open(self.vars["server_url"].get().rstrip("/") + "/my-pc"), bg="#1e293b", fg="#f8fafc", relief="flat", padx=10, pady=6).pack(side="left")
+        tk.Button(btns, text="💾 Uložit & Připojit", command=self.save_and_connect, bg="#38bdf8", fg="#050a14", font=("Segoe UI", 9, "bold"), relief="flat", padx=9, pady=6).pack(side="left", padx=(0, 5))
+        tk.Button(btns, text="💿 Disk Z:\\", command=self.do_mount_z, bg="#1e293b", fg="#f8fafc", relief="flat", padx=9, pady=6).pack(side="left", padx=(0, 5))
+        tk.Button(btns, text="⚙️ Nainstalovat do Win", command=self.do_install, bg="#10b981", fg="#050a14", font=("Segoe UI", 9, "bold"), relief="flat", padx=9, pady=6).pack(side="left", padx=(0, 5))
+        tk.Button(btns, text="🔄 Aktualizovat .EXE", command=lambda: threading.Thread(target=check_and_apply_update, args=(False,), daemon=True).start(), bg="#6366f1", fg="#fff", relief="flat", padx=9, pady=6).pack(side="left", padx=(0, 5))
+        tk.Button(btns, text="🌐 /my-pc", command=lambda: webbrowser.open(self.vars["server_url"].get().rstrip("/") + "/my-pc"), bg="#1e293b", fg="#f8fafc", relief="flat", padx=9, pady=6).pack(side="left")
 
         tk.Label(frm, text="Živý log agenta:", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w", pady=(6, 2))
         self.log_box = tk.Text(frm, height=11, bg="#02050c", fg="#38bdf8", font=("Consolas", 9), relief="flat")
@@ -400,6 +455,7 @@ class VaultGridApp:
         self.root.protocol("WM_DELETE_WINDOW", self.root.withdraw)
         self.poll_logs()
         self.start_tray()
+        self.root.after(4000, lambda: threading.Thread(target=check_and_apply_update, args=(True,), daemon=True).start())
         if start_minimized:
             self.root.withdraw()
 
@@ -409,71 +465,4 @@ class VaultGridApp:
             self.vars["sync_dir"].set(d)
 
     def save_and_connect(self):
-        for k, v in self.vars.items():
-            self.cfg[k] = v.get().strip()
-        self.cfg["share_all_drives"] = self.var_drives.get()
-        save_cfg(self.cfg)
-        log_msg("Nastavení uloženo.")
-
-    def do_mount_z(self):
-        self.save_and_connect()
-        messagebox.showinfo("WebDAV Z:\\", mount_webdav_z(self.cfg["server_url"], self.cfg["username"]))
-
-    def do_install(self):
-        self.save_and_connect()
-        messagebox.showinfo("Instalace do Windows", install_into_windows(self.cfg))
-
-    def start_tray(self):
-        def run_tray():
-            try:
-                import pystray
-                from PIL import Image, ImageDraw
-                img = Image.new("RGB", (64, 64), (12, 18, 30))
-                draw = ImageDraw.Draw(img)
-                draw.rounded_rectangle([8, 8, 56, 56], radius=12, fill=(56, 189, 248))
-                draw.text((20, 22), "VG", fill=(7, 11, 18))
-                icon = pystray.Icon("VaultGrid", img, "VaultGrid PC Agent 2.0", menu=pystray.Menu(
-                    pystray.MenuItem("Otevřít VaultGrid Agent", lambda i, it: self.root.after(0, self.root.deiconify)),
-                    pystray.MenuItem("Otevřít složku Sync", lambda i, it: os.startfile(self.cfg["sync_dir"]) if os.name == "nt" else None),
-                    pystray.MenuItem("Připojit disk Z:\\", lambda i, it: mount_webdav_z(self.cfg["server_url"], self.cfg["username"])),
-                    pystray.MenuItem("Ukončit", lambda i, it: (icon.stop(), STOP_EVENT.set(), self.root.after(0, self.root.destroy))),
-                ))
-                icon.run()
-            except Exception:
-                pass
-        threading.Thread(target=run_tray, daemon=True).start()
-
-    def poll_logs(self):
-        while not LOG_QUEUE.empty():
-            self.log_box.insert("end", LOG_QUEUE.get_nowait() + "\n")
-            self.log_box.see("end")
-        self.root.after(300, self.poll_logs)
-
-    def run(self):
-        self.root.mainloop()
-
-
-def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--tray", action="store_true")
-    parser.add_argument("--upload", default="")
-    args = parser.parse_args()
-    cfg = load_cfg()
-    if args.upload:
-        if not (cfg.get("server_url") and cfg.get("api_token")):
-            messagebox.showerror("VaultGrid", "Nejprve v aplikaci nastavte URL a API token!")
-            return
-        try:
-            res = upload_single_file(cfg["server_url"], cfg["api_token"], "/WindowsUploads", args.upload)
-            messagebox.showinfo("VaultGrid", f"Soubor nahrán do /WindowsUploads!\n{res.get('filename', '')}")
-        except Exception as exc:
-            messagebox.showerror("VaultGrid", f"Chyba: {exc}")
-        return
-
-    threading.Thread(target=sync_worker, daemon=True).start()
-    threading.Thread(target=lambda: asyncio.run(ws_bridge_loop()), daemon=True).start()
-    VaultGridApp(start_minimized=args.tray).run()
-
-
-if __name__ == "__main__":
-    main()
+        for k, v in self.vars.ite
