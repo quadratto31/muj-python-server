@@ -1869,6 +1869,8 @@ WORKSTATION_HTML = r"""<!DOCTYPE html>
           <a class="btn btn-sm btn-primary" href="/desktop">OS Desktop</a>
           <a class="btn btn-sm" href="/my-pc">Moje PC</a>
           <a class="btn btn-sm" href="/photos">Mobilní Fotky</a>
+<a class="btn btn-sm btn-primary" href="/api/agent/download-exe">Stáhnout .EXE</a>
+          <a class="btn btn-sm" href="/photos">Mobilní Fotky</a>
           <a class="btn btn-sm btn-primary" href="/api/agent/download-exe">Stáhnout .EXE</a>
           <button class="btn btn-sm" onclick="goView('vaultai')">VaultAI</button>
           <button class="btn btn-sm" onclick="goView('warpdrop')">WarpDrop P2P</button>
