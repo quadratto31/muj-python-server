@@ -465,4 +465,72 @@ class VaultGridApp:
             self.vars["sync_dir"].set(d)
 
     def save_and_connect(self):
-        for k, v in self.vars.ite
+        for k, v in self.vars.items():
+            self.cfg[k] = v.get().strip()
+        self.cfg["share_all_drives"] = self.var_drives.get()
+        save_cfg(self.cfg)
+        log_msg("Nastavení uloženo.")
+
+    def do_mount_z(self):
+        self.save_and_connect()
+        messagebox.showinfo("WebDAV Z:\\", mount_webdav_z(self.cfg["server_url"], self.cfg["username"]))
+
+    def do_install(self):
+        self.save_and_connect()
+        messagebox.showinfo("Instalace do Windows", install_into_windows(self.cfg))
+
+    def start_tray(self):
+        def run_tray():
+            try:
+                import pystray
+                from PIL import Image, ImageDraw
+                img = Image.new("RGB", (64, 64), (12, 18, 30))
+                draw = ImageDraw.Draw(img)
+                draw.rounded_rectangle([8, 8, 56, 56], radius=12, fill=(56, 189, 248))
+                draw.text((20, 22), "VG", fill=(7, 11, 18))
+                icon = pystray.Icon("VaultGrid", img, f"VaultGrid Agent v{AGENT_VERSION}", menu=pystray.Menu(
+                    pystray.MenuItem("Otevřít VaultGrid Agent", lambda i, it: self.root.after(0, self.root.deiconify)),
+                    pystray.MenuItem("Otevřít složku Sync", lambda i, it: os.startfile(self.cfg["sync_dir"]) if os.name == "nt" else None),
+                    pystray.MenuItem("Připojit disk Z:\\", lambda i, it: mount_webdav_z(self.cfg["server_url"], self.cfg["username"])),
+                    pystray.MenuItem("Zkontrolovat aktualizaci", lambda i, it: threading.Thread(target=check_and_apply_update, args=(False,), daemon=True).start()),
+                    pystray.MenuItem("Ukončit", lambda i, it: (icon.stop(), STOP_EVENT.set(), self.root.after(0, self.root.destroy))),
+                ))
+                icon.run()
+            except Exception:
+                pass
+        threading.Thread(target=run_tray, daemon=True).start()
+
+    def poll_logs(self):
+        while not LOG_QUEUE.empty():
+            self.log_box.insert("end", LOG_QUEUE.get_nowait() + "\n")
+            self.log_box.see("end")
+        self.root.after(300, self.poll_logs)
+
+    def run(self):
+        self.root.mainloop()
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tray", action="store_true")
+    parser.add_argument("--upload", default="")
+    args = parser.parse_args()
+    cfg = load_cfg()
+    if args.upload:
+        if not (cfg.get("server_url") and cfg.get("api_token")):
+            messagebox.showerror("VaultGrid", "Nejprve v aplikaci nastavte URL a API token!")
+            return
+        try:
+            res = upload_single_file(cfg["server_url"], cfg["api_token"], "/WindowsUploads", args.upload)
+            messagebox.showinfo("VaultGrid", f"Soubor nahrán do /WindowsUploads!\n{res.get('filename', '')}")
+        except Exception as exc:
+            messagebox.showerror("VaultGrid", f"Chyba: {exc}")
+        return
+
+    threading.Thread(target=sync_worker, daemon=True).start()
+    threading.Thread(target=lambda: asyncio.run(ws_bridge_loop()), daemon=True).start()
+    VaultGridApp(start_minimized=args.tray).run()
+
+
+if __name__ == "__main__":
+    main()
