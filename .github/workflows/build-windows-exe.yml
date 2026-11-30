@@ -1,10 +1,10 @@
-name: Build VaultGrid Windows EXE
+name: Build VaultGrid Windows EXE & Setup
 
 on:
   workflow_dispatch:
   push:
     paths:
-      - 'desktop_app/vaultgrid_pc_agent.py'
+      - 'desktop_app/**'
       - '.github/workflows/build-windows-exe.yml'
 
 permissions:
@@ -31,15 +31,24 @@ jobs:
         run: |
           pyinstaller --onefile --windowed --name VaultGrid-Agent desktop_app/vaultgrid_pc_agent.py
 
-      - name: Upload EXE artifact
+      - name: Install Inno Setup & Build VaultGrid-Setup.exe
+        run: |
+          choco install innosetup -y
+          & "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" desktop_app/installer.iss
+
+      - name: Upload Artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: VaultGrid-Agent-Windows
-          path: dist/VaultGrid-Agent.exe
+          name: VaultGrid-Windows-Suite
+          path: |
+            dist/VaultGrid-Agent.exe
+            dist/VaultGrid-Setup.exe
 
       - name: Publish GitHub Release (agent-latest)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: agent-latest
-          name: VaultGrid PC Agent (Windows 11)
-          files: dist/VaultGrid-Agent.exe
+          name: VaultGrid PC Agent v2.1.0 (Windows 11)
+          files: |
+            dist/VaultGrid-Agent.exe
+            dist/VaultGrid-Setup.exe
