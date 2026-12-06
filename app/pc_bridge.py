@@ -1,11 +1,13 @@
 import json
 import uuid
 import html
+import socket
 import base64
 import asyncio
+import mimetypes
 from typing import Dict, Any, Optional
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, Request, HTTPException, UploadFile, File, Form
-from fastapi.responses import HTMLResponse, Response, RedirectResponse
+from fastapi.responses import HTMLResponse, Response, RedirectResponse, StreamingResponse
 
 PC_AGENTS: Dict[str, Dict[str, Any]] = {}
 
@@ -14,41 +16,46 @@ MY_PC_HTML = r"""<!DOCTYPE html>
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>__INSTANCE__ — Moje PC (Bridge 2.0)</title>
+  <title>__INSTANCE__ — Moje PC (TeamViewer & Wake-on-LAN)</title>
   <style>
     :root { --bg:#070b12; --card:#111928; --elev:#172133; --border:rgba(255,255,255,0.1); --text:#f1f5f9; --muted:#94a3b8; --accent:#38bdf8; }
     * { box-sizing:border-box; }
     body { margin:0; font-family:Inter,system-ui,sans-serif; background:var(--bg); color:var(--text); padding:18px; }
-    .wrap { max-width:1260px; margin:0 auto; }
+    .wrap { max-width:1280px; margin:0 auto; }
     .top { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px; }
     .panel { background:var(--card); border:1px solid var(--border); border-radius:14px; padding:18px; margin-bottom:16px; }
     .btn { display:inline-flex; align-items:center; gap:6px; padding:8px 13px; border-radius:9px; border:1px solid var(--border); background:var(--elev); color:var(--text); font-size:12.5px; font-weight:600; cursor:pointer; text-decoration:none; }
     .btn-primary { background:var(--accent); color:#050a14; border:none; }
+    .btn-ok { background:rgba(16,185,129,0.2); border-color:rgba(16,185,129,0.45); color:#34d399; }
     .btn-danger { background:rgba(239,68,68,0.16); border-color:rgba(239,68,68,0.45); color:#fca5a5; }
     .btn-sm { padding:5px 10px; font-size:11.5px; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:14px; margin-bottom:16px; }
+    .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(270px,1fr)); gap:14px; margin-bottom:16px; }
     .tabs { display:flex; gap:6px; flex-wrap:wrap; border-bottom:1px solid var(--border); padding-bottom:10px; margin-bottom:14px; }
     .tab { padding:7px 13px; border-radius:8px; background:var(--elev); border:1px solid var(--border); color:var(--muted); cursor:pointer; font-size:12.5px; font-weight:600; }
     .tab.active { background:rgba(56,189,248,0.15); border-color:var(--accent); color:var(--text); }
     .pane { display:none; }
     .pane.active { display:block; }
     .mono { font-family:ui-monospace,SFMono-Regular,Consolas,monospace; }
-    .pill { padding:3px 9px; border-radius:99px; font-size:11px; font-weight:700; background:rgba(16,185,129,0.16); color:#34d399; }
+    .pill { padding:3px 9px; border-radius:99px; font-size:11px; font-weight:700; }
+    .pill-ok { background:rgba(16,185,129,0.16); color:#34d399; }
+    .pill-off { background:rgba(239,68,68,0.16); color:#fca5a5; }
     .inp { width:100%; padding:9px 11px; border-radius:9px; border:1px solid var(--border); background:var(--bg); color:var(--text); font-size:13px; }
     table { width:100%; border-collapse:collapse; font-size:13px; }
     th, td { padding:9px 10px; border-bottom:1px solid var(--border); text-align:left; }
     th { color:var(--muted); font-size:11px; text-transform:uppercase; background:var(--elev); }
     tr:hover td { background:rgba(255,255,255,0.03); }
+    .tv-screen { max-width:100%; display:none; cursor:crosshair; user-select:none; }
   </style>
 </head>
 <body>
   <div class="wrap">
     <div class="top">
       <div>
-        <h1 style="margin:0; font-size:21px;">Moje PC — Vzdálené ovládání & Disky (Bridge 2.0)</h1>
-        <div style="font-size:12.5px; color:var(--muted);">Soubory z disků PC, 4K streamování, živá obrazovka, PowerShell a Správce úloh</div>
+        <h1 style="margin:0; font-size:21px;">🖥️ Moje PC — TeamViewer Ovládání, Wake-on-LAN & Disky</h1>
+        <div style="font-size:12.5px; color:var(--muted);">Vzdálené zapnutí PC, živé ovládání myší i klávesnicí, disky C:\ D:\ a PowerShell</div>
       </div>
       <div style="display:flex; gap:8px;">
+        <a href="/pocket" class="btn">Pocket</a>
         <a href="/desktop" class="btn">OS Desktop</a>
         <a href="/" class="btn">OMV Panel</a>
         <button class="btn btn-primary" onclick="loadAgents()">Obnovit</button>
@@ -63,19 +70,53 @@ MY_PC_HTML = r"""<!DOCTYPE html>
         <div style="display:flex; gap:6px; flex-wrap:wrap;">
           <button class="btn btn-sm" onclick="pcAction('mount_webdav')">Připojit WebDAV Z:\</button>
           <button class="btn btn-sm" onclick="pcAction('lock_pc')">Zamknout Windows</button>
-          <button class="btn btn-sm btn-danger" onclick="if(confirm('Opravdu uspat počítač?')) pcAction('sleep_pc')">Uspat PC</button>
+          <button class="btn btn-sm btn-danger" onclick="if(confirm('Uspat počítač?')) pcAction('sleep_pc')">Uspat PC</button>
         </div>
       </div>
 
       <div class="tabs">
-        <button class="tab active" onclick="switchTab('p-files', this)">📁 Soubory & Disky</button>
-        <button class="tab" onclick="switchTab('p-screen', this)">🖥️ Živá obrazovka PC</button>
+        <button class="tab active" onclick="switchTab('p-screen', this); takeScreenshot();">🖱️ TeamViewer (Živé ovládání)</button>
+        <button class="tab" onclick="switchTab('p-files', this)">📁 Soubory & Disky</button>
         <button class="tab" onclick="switchTab('p-shell', this)">⌨️ Vzdálený PowerShell</button>
-        <button class="tab" onclick="switchTab('p-procs', this); loadProcs();">📊 Správce úloh (CPU/RAM)</button>
+        <button class="tab" onclick="switchTab('p-procs', this); loadProcs();">📊 Správce úloh</button>
       </div>
 
-      <!-- 1. SOUBORY -->
-      <div class="pane active" id="p-files">
+      <!-- 1. TEAMVIEWER ŽIVÉ OVLÁDÁNÍ -->
+      <div class="pane active" id="p-screen">
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:10px;">
+          <button class="btn btn-primary" onclick="takeScreenshot()">Obnovit obrazovku</button>
+          <button class="btn btn-ok" id="btn-live-scr" onclick="toggleLiveScreen()">Zapnout živý přenos (2 FPS)</button>
+          <label style="display:inline-flex; align-items:center; gap:6px; font-size:12.5px; cursor:pointer;">
+            <input type="checkbox" id="chk-tv-mouse" checked style="width:auto;"> Ovládat myší kliknutím na obrazovku
+          </label>
+        </div>
+
+        <div style="background:#000; border-radius:10px; border:1px solid var(--border); min-height:280px; display:grid; place-items:center; overflow:hidden; margin-bottom:10px;">
+          <img id="scr-img" class="tv-screen" src=""
+               onclick="onScreenClick(event, 'left')"
+               ondblclick="onScreenClick(event, 'double')"
+               oncontextmenu="event.preventDefault(); onScreenClick(event, 'right');">
+          <span id="scr-hint" style="color:var(--muted);">Klikněte na „Obnovit obrazovku“ nebo „Zapnout živý přenos“.</span>
+        </div>
+
+        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin-bottom:8px;">
+          <input class="inp" id="tv-text" placeholder="Napsat text na vzdáleném PC..." style="flex:1;" onkeydown="if(event.key==='Enter') sendKeyText()">
+          <button class="btn btn-primary" onclick="sendKeyText()">Odeslat text</button>
+        </div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <button class="btn btn-sm" onclick="sendKeyCombo('enter')">Enter</button>
+          <button class="btn btn-sm" onclick="sendKeyCombo('backspace')">Backspace</button>
+          <button class="btn btn-sm" onclick="sendKeyCombo('esc')">Esc</button>
+          <button class="btn btn-sm" onclick="sendKeyCombo('win')">Klávesa Win</button>
+          <button class="btn btn-sm" onclick="sendKeyCombo('alt+tab')">Alt + Tab</button>
+          <button class="btn btn-sm" onclick="sendKeyCombo('ctrl+c')">Ctrl + C</button>
+          <button class="btn btn-sm" onclick="sendKeyCombo('ctrl+v')">Ctrl + V</button>
+          <button class="btn btn-sm" onclick="sendKeyCombo('ctrl+s')">Ctrl + S</button>
+        </div>
+      </div>
+
+      <!-- 2. SOUBORY -->
+      <div class="pane" id="p-files">
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px; margin-bottom:10px;">
           <div class="mono" id="pc-path" style="font-size:12.5px; color:var(--accent);"></div>
           <div style="display:flex; gap:6px; flex-wrap:wrap;">
@@ -90,19 +131,7 @@ MY_PC_HTML = r"""<!DOCTYPE html>
         <div id="pc-files"></div>
       </div>
 
-      <!-- 2. ŽIVÁ OBRAZOVKA -->
-      <div class="pane" id="p-screen">
-        <div style="display:flex; gap:8px; align-items:center; margin-bottom:12px;">
-          <button class="btn btn-primary" onclick="takeScreenshot()">Pořídit snímek obrazovky</button>
-          <button class="btn" id="btn-live-scr" onclick="toggleLiveScreen()">Zapnout živý přenos (1 FPS)</button>
-        </div>
-        <div style="background:#000; border-radius:10px; border:1px solid var(--border); min-height:280px; display:grid; place-items:center; overflow:hidden;">
-          <img id="scr-img" src="" alt="Klikněte na Pořídit snímek obrazovky" style="max-width:100%; display:none;">
-          <span id="scr-hint" style="color:var(--muted);">Klikněte na „Pořídit snímek obrazovky“ nebo „Zapnout živý přenos“.</span>
-        </div>
-      </div>
-
-      <!-- 3. VZDÁLENÝ POWERSHELL -->
+      <!-- 3. POWERSHELL -->
       <div class="pane" id="p-shell">
         <pre id="sh-out" class="mono" style="height:340px; overflow-y:auto; background:#02050c; color:#38bdf8; padding:12px; border-radius:10px; border:1px solid var(--border); margin:0 0 10px;">PowerShell připraven.\n</pre>
         <div style="display:flex; gap:8px;">
@@ -114,8 +143,8 @@ MY_PC_HTML = r"""<!DOCTYPE html>
       <!-- 4. SPRÁVCE ÚLOH -->
       <div class="pane" id="p-procs">
         <div style="display:flex; justify-content:space-between; margin-bottom:10px;">
-          <strong>Top běžící procesy podle využití paměti</strong>
-          <button class="btn btn-sm" onclick="loadProcs()">Obnovit procesy</button>
+          <strong>Top běžící procesy</strong>
+          <button class="btn btn-sm" onclick="loadProcs()">Obnovit</button>
         </div>
         <div id="procs-wrap"></div>
       </div>
@@ -138,21 +167,75 @@ MY_PC_HTML = r"""<!DOCTYPE html>
       const d = await (await fetch('/api/pc/status')).json();
       const g = document.getElementById('agents-grid'), list = d.agents || [];
       if (!list.length) {
-        g.innerHTML = `<div class="panel" style="grid-column:1/-1;"><strong>Žádné Windows PC zatím není připojené.</strong><p style="color:var(--muted); margin:6px 0 0;">Spusťte <code>VaultGrid-Agent.exe</code> na svém PC a zadejte svůj API token.</p></div>`;
+        g.innerHTML = `<div class="panel" style="grid-column:1/-1;"><strong>Žádné PC zatím nebylo připojeno.</strong><p style="color:var(--muted); margin:6px 0 0;">Stáhněte si a spusťte <code>VaultGrid-Setup.exe</code> na svém PC.</p></div>`;
         return;
       }
-      g.innerHTML = list.map(a => `<div class="panel" style="margin:0; cursor:pointer;" onclick="openPc('${esc(a.agent_id)}')">
-        <div style="display:flex; justify-content:space-between; align-items:center;"><strong>💻 ${esc(a.pc_name)}</strong><span class="pill">ONLINE</span></div>
-        <div style="font-size:12px; color:var(--muted); margin-top:8px;">CPU: <strong>${esc(a.stats.cpu||'-')}%</strong> • RAM: <strong>${esc(a.stats.ram||'-')}%</strong><br>Disky: <span class="mono">${esc((a.stats.drives||[]).join(', '))}</span></div>
-        <button class="btn btn-sm btn-primary" style="margin-top:12px; width:100%;">Otevřít správu tohoto PC</button>
-      </div>`).join('');
+      g.innerHTML = list.map(a => a.online ? `
+        <div class="panel" style="margin:0; cursor:pointer;" onclick="openPc('${esc(a.agent_id)}')">
+          <div style="display:flex; justify-content:space-between; align-items:center;"><strong>💻 ${esc(a.pc_name)}</strong><span class="pill pill-ok">ONLINE</span></div>
+          <div style="font-size:12px; color:var(--muted); margin-top:8px;">CPU: <strong>${esc(a.stats.cpu||'-')}%</strong> • RAM: <strong>${esc(a.stats.ram||'-')}%</strong><br>MAC: <span class="mono">${esc(a.mac||'-')}</span></div>
+          <button class="btn btn-sm btn-primary" style="margin-top:12px; width:100%;">Ovládat PC (TeamViewer & Disky)</button>
+        </div>` : `
+        <div class="panel" style="margin:0; opacity:0.88;">
+          <div style="display:flex; justify-content:space-between; align-items:center;"><strong>💻 ${esc(a.pc_name)}</strong><span class="pill pill-off">OFFLINE</span></div>
+          <div style="font-size:12px; color:var(--muted); margin-top:8px;">MAC: <span class="mono">${esc(a.mac||'neznámá')}</span> • IP: <span class="mono">${esc(a.local_ip||'-')}</span></div>
+          <button class="btn btn-sm btn-ok" style="margin-top:12px; width:100%;" onclick="wakePc('${esc(a.agent_id)}')">⚡ Zapnout PC (Wake-on-LAN)</button>
+        </div>`).join('');
+    }
+
+    async function wakePc(aid) {
+      const r = await fetch('/api/pc/wake', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: aid }) });
+      const d = await r.json();
+      alert(d.message || d.detail || 'Wake-on-LAN paket odeslán.');
     }
 
     function openPc(aid) {
       activeAgent = aid;
       document.getElementById('pc-workspace').style.display = 'block';
       document.getElementById('pc-title').textContent = '💻 ' + aid.split(':').slice(1).join(':');
+      takeScreenshot();
       listPcDir('');
+    }
+
+    async function takeScreenshot() {
+      if (!activeAgent) return;
+      const r = await fetch('/api/pc/screenshot', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: activeAgent }) });
+      const d = await r.json();
+      if (d.ok && d.b64) {
+        const img = document.getElementById('scr-img');
+        img.src = 'data:image/jpeg;base64,' + d.b64;
+        img.style.display = 'block';
+        document.getElementById('scr-hint').style.display = 'none';
+      }
+    }
+    function toggleLiveScreen() {
+      const btn = document.getElementById('btn-live-scr');
+      if (liveTimer) { clearInterval(liveTimer); liveTimer = null; btn.textContent = 'Zapnout živý přenos (2 FPS)'; }
+      else { takeScreenshot(); liveTimer = setInterval(takeScreenshot, 550); btn.textContent = 'Zastavit živý přenos'; }
+    }
+    async function onScreenClick(ev, btnType) {
+      if (!activeAgent || !document.getElementById('chk-tv-mouse').checked) return;
+      const img = ev.target;
+      const rect = img.getBoundingClientRect();
+      const xPct = Math.max(0, Math.min(1, (ev.clientX - rect.left) / rect.width));
+      const yPct = Math.max(0, Math.min(1, (ev.clientY - rect.top) / rect.height));
+      await fetch('/api/pc/input', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ agent_id: activeAgent, cmd: 'mouse_click', x_pct: xPct, y_pct: yPct, button: btnType })
+      });
+      setTimeout(takeScreenshot, 220);
+    }
+    async function sendKeyText() {
+      const inp = document.getElementById('tv-text'), txt = inp.value;
+      if (!activeAgent || !txt) return;
+      inp.value = '';
+      await fetch('/api/pc/input', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: activeAgent, cmd: 'key_text', text: txt }) });
+      setTimeout(takeScreenshot, 220);
+    }
+    async function sendKeyCombo(combo) {
+      if (!activeAgent) return;
+      await fetch('/api/pc/input', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: activeAgent, cmd: 'key_combo', combo }) });
+      setTimeout(takeScreenshot, 250);
     }
 
     function goParent() {
@@ -162,7 +245,6 @@ MY_PC_HTML = r"""<!DOCTYPE html>
       if (idx <= 2) listPcDir(/^[A-Za-z]:$/.test(clean) ? '' : clean.slice(0, 3));
       else listPcDir(clean.slice(0, idx));
     }
-
     async function listPcDir(path) {
       if (!activeAgent) return;
       currentPath = path;
@@ -186,78 +268,33 @@ MY_PC_HTML = r"""<!DOCTYPE html>
         </tr>`;
       }).join('')}</tbody></table>`;
     }
-
     function previewPcFile(url, name) {
-      const box = document.getElementById('pc-media-box');
-      box.style.display = 'block';
+      const box = document.getElementById('pc-media-box'); box.style.display = 'block';
       let inner = `<iframe src="${url}" style="width:100%; height:420px; border:none; background:#fff; border-radius:8px;"></iframe>`;
       if (/\.(mp4|mov|webm|mkv)$/i.test(name)) inner = `<video src="${url}" controls autoplay style="width:100%; max-height:460px; border-radius:8px;"></video>`;
       else if (/\.(mp3|wav)$/i.test(name)) inner = `<audio src="${url}" controls autoplay style="width:100%;"></audio>`;
       else if (/\.(png|jpg|jpeg|gif|webp)$/i.test(name)) inner = `<img src="${url}" style="max-width:100%; max-height:460px; display:block; margin:auto; border-radius:8px;">`;
       box.innerHTML = `<div style="display:flex; justify-content:space-between; margin-bottom:8px;"><strong>${esc(name)}</strong><button class="btn btn-sm" onclick="document.getElementById('pc-media-box').style.display='none'; document.getElementById('pc-media-box').innerHTML='';">Zavřít</button></div>${inner}`;
     }
-
     async function uploadToPc(files) {
       if (!activeAgent || !currentPath || !files.length) { alert('Otevřete nejprve složku na PC.'); return; }
-      for (const f of files) {
-        const fd = new FormData(); fd.append('agent_id', activeAgent); fd.append('dir_path', currentPath); fd.append('file', f);
-        await fetch('/api/pc/upload', { method: 'POST', body: fd });
-      }
+      for (const f of files) { const fd = new FormData(); fd.append('agent_id', activeAgent); fd.append('dir_path', currentPath); fd.append('file', f); await fetch('/api/pc/upload', { method: 'POST', body: fd }); }
       listPcDir(currentPath);
     }
-
-    async function takeScreenshot() {
-      if (!activeAgent) return;
-      const r = await fetch('/api/pc/screenshot', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: activeAgent }) });
-      const d = await r.json();
-      if (d.ok && d.b64) {
-        const img = document.getElementById('scr-img');
-        img.src = 'data:image/jpeg;base64,' + d.b64;
-        img.style.display = 'block';
-        document.getElementById('scr-hint').style.display = 'none';
-      }
-    }
-    function toggleLiveScreen() {
-      const btn = document.getElementById('btn-live-scr');
-      if (liveTimer) {
-        clearInterval(liveTimer); liveTimer = null;
-        btn.textContent = 'Zapnout živý přenos (1 FPS)';
-      } else {
-        takeScreenshot();
-        liveTimer = setInterval(takeScreenshot, 1100);
-        btn.textContent = 'Zastavit živý přenos';
-      }
-    }
-
     async function runShell() {
       const inp = document.getElementById('sh-in'), out = document.getElementById('sh-out'), cmd = inp.value.trim();
       if (!cmd || !activeAgent) return;
-      inp.value = '';
-      out.textContent += `PS> ${cmd}\n`;
+      inp.value = ''; out.textContent += `PS> ${cmd}\n`;
       const d = await (await fetch('/api/pc/exec', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: activeAgent, command: cmd }) })).json();
-      out.textContent += (d.output || '') + '\n\n';
-      out.scrollTop = out.scrollHeight;
+      out.textContent += (d.output || '') + '\n\n'; out.scrollTop = out.scrollHeight;
     }
-
     async function loadProcs() {
       if (!activeAgent) return;
       const d = await (await fetch('/api/pc/procs', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: activeAgent }) })).json();
-      document.getElementById('procs-wrap').innerHTML = `<table><thead><tr><th>PID</th><th>Proces</th><th>RAM</th><th>Akce</th></tr></thead><tbody>${(d.procs||[]).map(p => `<tr>
-        <td class="mono">${p.pid}</td><td><strong>${esc(p.name)}</strong></td><td class="mono">${p.mem_mb} MB</td>
-        <td><button class="btn btn-sm btn-danger" onclick="killProc(${p.pid})">Ukončit</button></td>
-      </tr>`).join('')}</tbody></table>`;
+      document.getElementById('procs-wrap').innerHTML = `<table><thead><tr><th>PID</th><th>Proces</th><th>RAM</th><th>Akce</th></tr></thead><tbody>${(d.procs||[]).map(p => `<tr><td class="mono">${p.pid}</td><td><strong>${esc(p.name)}</strong></td><td class="mono">${p.mem_mb} MB</td><td><button class="btn btn-sm btn-danger" onclick="killProc(${p.pid})">Ukončit</button></td></tr>`).join('')}</tbody></table>`;
     }
-    async function killProc(pid) {
-      if (!confirm('Ukončit proces PID ' + pid + '?')) return;
-      await fetch('/api/pc/action', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: activeAgent, action: 'kill', pid }) });
-      loadProcs();
-    }
-
-    async function pcAction(action) {
-      if (!activeAgent) return;
-      const d = await (await fetch('/api/pc/action', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: activeAgent, action }) })).json();
-      alert(d.message || 'Příkaz odeslán na PC.');
-    }
+    async function killProc(pid) { if (!confirm('Ukončit PID ' + pid + '?')) return; await fetch('/api/pc/action', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: activeAgent, action: 'kill', pid }) }); loadProcs(); }
+    async function pcAction(action) { if (!activeAgent) return; const d = await (await fetch('/api/pc/action', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: activeAgent, action }) })).json(); alert(d.message || 'Odesláno.'); }
 
     loadAgents();
   </script>
@@ -266,9 +303,21 @@ MY_PC_HTML = r"""<!DOCTYPE html>
 """
 
 
+def _send_wol_magic_packet(mac: str) -> None:
+    clean = mac.replace(":", "").replace("-", "").strip()
+    if len(clean) != 12:
+        raise ValueError("Neplatná MAC adresa")
+    packet = b"\xff" * 6 + bytes.fromhex(clean) * 16
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.sendto(packet, ("255.255.255.255", 9))
+
+
 def register_pc_bridge(app, ctx: Dict[str, Any]) -> None:
     router = APIRouter()
     STATE = ctx["STATE"]
+    save_state = ctx["save_state"]
+    add_audit = ctx["add_audit"]
     require_user = ctx["require_user"]
     current_user = ctx["current_user"]
     resolve_api_token = ctx["resolve_api_token"]
@@ -310,7 +359,16 @@ def register_pc_bridge(app, ctx: Dict[str, Any]) -> None:
             while True:
                 msg = json.loads(await websocket.receive_text())
                 if msg.get("type") == "heartbeat":
-                    PC_AGENTS[agent_id]["stats"] = msg.get("stats") or {}
+                    st = msg.get("stats") or {}
+                    PC_AGENTS[agent_id]["stats"] = st
+                    saved = STATE.setdefault("saved_pcs", {})
+                    prev = saved.get(agent_id, {})
+                    if st.get("mac") and (prev.get("mac") != st.get("mac") or prev.get("local_ip") != st.get("local_ip")):
+                        saved[agent_id] = {
+                            "agent_id": agent_id, "owner": owner, "pc_name": pc_name,
+                            "mac": st.get("mac", ""), "local_ip": st.get("local_ip", ""), "last_seen": now_iso(),
+                        }
+                        save_state(STATE, sync_hf=False)
                 elif msg.get("req_id") and msg["req_id"] in PC_AGENTS[agent_id]["pending"]:
                     fut = PC_AGENTS[agent_id]["pending"][msg["req_id"]]
                     if not fut.done():
@@ -329,12 +387,55 @@ def register_pc_bridge(app, ctx: Dict[str, Any]) -> None:
     @router.get("/api/pc/status")
     def pc_status(request: Request):
         u = require_user(request)
-        visible = [
-            {"agent_id": aid, "owner": a["owner"], "pc_name": a["pc_name"], "stats": a["stats"], "connected_at": a["connected_at"]}
-            for aid, a in PC_AGENTS.items()
-            if u.get("role") in ("admin", "superadmin") or a["owner"].lower() == u["username"].lower()
-        ]
-        return {"ok": True, "agents": visible}
+        merged: Dict[str, Dict[str, Any]] = {}
+        for aid, sp in (STATE.get("saved_pcs") or {}).items():
+            if u.get("role") in ("admin", "superadmin") or sp["owner"].lower() == u["username"].lower():
+                merged[aid] = {"agent_id": aid, "owner": sp["owner"], "pc_name": sp["pc_name"], "mac": sp.get("mac", ""), "local_ip": sp.get("local_ip", ""), "stats": {}, "online": False}
+        for aid, a in PC_AGENTS.items():
+            if u.get("role") in ("admin", "superadmin") or a["owner"].lower() == u["username"].lower():
+                merged[aid] = {
+                    "agent_id": aid, "owner": a["owner"], "pc_name": a["pc_name"],
+                    "mac": (a["stats"] or {}).get("mac", ""), "local_ip": (a["stats"] or {}).get("local_ip", ""),
+                    "stats": a["stats"], "online": True,
+                }
+        return {"ok": True, "agents": list(merged.values())}
+
+    @router.post("/api/pc/wake")
+    async def pc_wake(request: Request):
+        u = require_user(request)
+        aid = (await request.json()).get("agent_id", "")
+        sp = (STATE.get("saved_pcs") or {}).get(aid)
+        if not sp or not sp.get("mac"):
+            raise HTTPException(status_code=404, detail="Pro tento počítač není uložena MAC adresa pro Wake-on-LAN.")
+        if u.get("role") not in ("admin", "superadmin") and sp["owner"].lower() != u["username"].lower():
+            raise HTTPException(status_code=403)
+
+        mac = sp["mac"]
+        relayed = 0
+        for other_id, other_a in PC_AGENTS.items():
+            if other_id != aid and other_a["owner"].lower() == sp["owner"].lower():
+                try:
+                    res = await _rpc_call(other_id, {"cmd": "wol_send", "mac": mac}, timeout=10.0)
+                    if res.get("ok"):
+                        relayed += 1
+                except Exception:
+                    pass
+        if relayed == 0:
+            try:
+                _send_wol_magic_packet(mac)
+            except Exception:
+                pass
+        add_audit(u["username"], "WAKE_ON_LAN", "INFO", f"WoL pro {aid} ({mac}), přes {relayed} LAN agentů")
+        msg = f"Wake-on-LAN Magic Packet ({mac}) byl odeslán přes {relayed} běžící PC ve vaší síti!" if relayed else f"Magic Packet odeslán (pro probuzení přes internet mějte v domácí síti zapnutý alespoň 1 další PC/mini-PC s Agentem)."
+        return {"ok": True, "message": msg}
+
+    @router.post("/api/pc/input")
+    async def pc_input(request: Request):
+        u = require_user(request)
+        body = await request.json()
+        aid = body.get("agent_id", "")
+        _check_agent_access(u, aid)
+        return await _rpc_call(aid, {k: v for k, v in body.items() if k != "agent_id"}, timeout=10.0)
 
     @router.post("/api/pc/ls")
     async def pc_ls(request: Request):
@@ -349,38 +450,26 @@ def register_pc_bridge(app, ctx: Dict[str, Any]) -> None:
     async def pc_stream(agent_id: str, path: str, request: Request):
         u = require_user(request)
         _check_agent_access(u, agent_id)
-        import mimetypes
         mime, _ = mimetypes.guess_type(path)
         mime = mime or "application/octet-stream"
         range_hdr: Optional[str] = request.headers.get("Range")
-
-        # Zjistí velikost souboru a rovnou první blok (až 1 MB)
-        start = 0
-        length = 1024 * 1024
+        start, length = 0, 1024 * 1024
         if range_hdr and range_hdr.startswith("bytes="):
             try:
-                spec = range_hdr.replace("bytes=", "", 1).split(",")[0].strip()
-                s_str, e_str = spec.split("-", 1)
+                s_str, e_str = range_hdr.replace("bytes=", "", 1).split(",")[0].strip().split("-", 1)
                 start = int(s_str) if s_str else 0
                 if e_str:
                     length = min(4 * 1024 * 1024, max(1, int(e_str) - start + 1))
             except Exception:
                 pass
-
         res = await _rpc_call(agent_id, {"cmd": "read_chunk", "path": path, "offset": start, "length": length}, timeout=35.0)
         if not res.get("ok"):
             raise HTTPException(status_code=404, detail=res.get("error", "Nelze číst"))
         data = base64.b64decode(res.get("b64", ""))
         total = int(res.get("total_size", len(data)))
-
         if range_hdr and total > 0:
             end = min(total - 1, start + len(data) - 1)
-            return Response(
-                content=data, status_code=206, media_type=mime,
-                headers={"Content-Range": f"bytes {start}-{end}/{total}", "Accept-Ranges": "bytes", "Content-Length": str(len(data))},
-            )
-
-        from fastapi.responses import StreamingResponse
+            return Response(content=data, status_code=206, media_type=mime, headers={"Content-Range": f"bytes {start}-{end}/{total}", "Accept-Ranges": "bytes", "Content-Length": str(len(data))})
         if total <= len(data):
             return Response(content=data, media_type=mime, headers={"Accept-Ranges": "bytes", "Content-Length": str(len(data))})
 
