@@ -19,12 +19,28 @@ jobs:
       - name: Patch main.py with Auto-Discovery Loader
         run: |
           python3 - << 'EOF'
-          import re
+          import textwrap
 
           with open("main.py", "r", encoding="utf-8") as f:
               txt = f.read()
 
-          new_section = '''# ==============================================================================
+          candidates = []
+          for m in ("# 13. MODULÁRNÍ ROZŠÍŘENÍ", "MODULE_STATUS", "from app.realtime", 'if __name__ == "__main__":'):
+              idx = txt.find(m)
+              if idx != -1:
+                  candidates.append(idx)
+
+          if not candidates:
+              raise SystemExit("Nenalezen konec main.py")
+
+          cut_idx = min(candidates)
+          # Ořízne případnou linku '# ====' těsně před sekcí 13
+          banner_idx = txt.rfind("# =====", max(0, cut_idx - 120), cut_idx)
+          if banner_idx != -1:
+              cut_idx = banner_idx
+
+          clean_tail = textwrap.dedent('''
+          # ==============================================================================
           # 13. MODULÁRNÍ ROZŠÍŘENÍ (PLNÝ AUTO-DISCOVERY LOADER PRO APP/*.PY)
           # ==============================================================================
           import pkgutil
@@ -79,38 +95,16 @@ jobs:
               return {"node_id": NODE_ID, "modules": MODULE_STATUS}
 
 
-          '''
+          if __name__ == "__main__":
+              import uvicorn
+              uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
+          ''').lstrip("\n")
 
-          # Najde začátek sekce 13 (nebo blok před if __name__ == "__main__":)
-          marker = "# 13. MODULÁRNÍ ROZŠÍŘENÍ"
-          end_marker = 'if __name__ == "__main__":'
-          if end_marker not in txt:
-              raise SystemExit("Nenalezen konec main.py")
-
-          if marker in txt:
-              start_idx = txt.rfind("# =====", 0, txt.index(marker))
-              if start_idx == -1:
-                  start_idx = txt.index(marker)
-          elif "MODULE_STATUS:" in txt:
-              start_idx = txt.index("MODULE_STATUS:")
-          else:
-              start_idx = txt.index(end_marker)
-
-          end_idx = txt.index(end_marker)
-          patched = txt[:start_idx] + new_section + txt[end_idx:]
-
-          # Odstraní případné mezery ze staršího zápisu uvnitř new_section
-          lines = []
-          for line in new_section.splitlines():
-              lines.append(line[10:] if line.startswith("          ") else line)
-          clean_section = "\n".join(lines) + "\n"
-          patched = txt[:start_idx] + clean_section + txt[end_idx:]
-
-          # Ověří syntaxi před uložením!
+          patched = txt[:cut_idx].rstrip() + "\n\n\n" + clean_tail
           compile(patched, "main.py", "exec")
           with open("main.py", "w", encoding="utf-8") as f:
               f.write(patched)
-          print("main.py uspesne aktualizovan a overen!")
+          print("main.py uspesne vycisten, overen a ulozen!")
           EOF
 
       - name: Commit & Push main.py
