@@ -1,10 +1,10 @@
 [Setup]
 AppName=VaultGrid PC Agent
-AppVersion=2.1.0
+AppVersion=3.1.0
 AppPublisher=VaultGrid Cloud OS
-DefaultDirName={localappdata}\VaultGrid
+DefaultDirName={autopf}\VaultGrid
 DefaultGroupName=VaultGrid PC Agent
-PrivilegesRequired=lowest
+PrivilegesRequired=admin
 OutputDir=..\dist
 OutputBaseFilename=VaultGrid-Setup
 Compression=lzma
@@ -29,7 +29,15 @@ Name: "{group}\Odinstalovat VaultGrid PC Agent"; Filename: "{uninstallexe}"
 Name: "{autodesktop}\VaultGrid PC Agent"; Filename: "{app}\VaultGrid-Agent.exe"; Tasks: desktopicon
 
 [Registry]
+; Automatická oprava Windows WebDAV (BasicAuthLevel = 2 + limit souborů 4 GB)
+Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Services\WebClient\Parameters"; ValueType: dword; ValueName: "BasicAuthLevel"; ValueData: "2"
+Root: HKLM; Subkey: "SYSTEM\CurrentControlSet\Services\WebClient\Parameters"; ValueType: dword; ValueName: "FileSizeLimitInBytes"; ValueData: "$ffffffff"
+; Auto-Start po zapnutí Windows
 Root: HKCU; Subkey: "Software\Microsoft\Windows\CurrentVersion\Run"; ValueType: string; ValueName: "VaultGridAgent"; ValueData: """{app}\VaultGrid-Agent.exe"" --tray"; Flags: uninsdeletevalue; Tasks: autostart
 
 [Run]
+; Automatické spuštění a povolení služby WebClient ve Windows
+Filename: "sc.exe"; Parameters: "config WebClient start= auto"; Flags: runhidden waituntilterminated
+Filename: "net.exe"; Parameters: "stop WebClient"; Flags: runhidden waituntilterminated
+Filename: "net.exe"; Parameters: "start WebClient"; Flags: runhidden waituntilterminated
 Filename: "{app}\VaultGrid-Agent.exe"; Description: "Spustit VaultGrid PC Agent ihned"; Flags: nowait postinstall skipifsilent
