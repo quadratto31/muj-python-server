@@ -5,9 +5,11 @@ from fastapi import Request, Response
 def register_nav_injector(app, ctx: Dict[str, Any]) -> None:
     LINKS = [
         ("OS Desktop", "/desktop", "btn btn-sm btn-primary", ""),
+        ("Pocket", "/pocket", "btn btn-sm", ""),
         ("Moje PC", "/my-pc", "btn btn-sm", ""),
         ("Fotky", "/photos", "btn btn-sm", ""),
         ("Tunely & VPN", "/tunnels", "btn btn-sm", ""),
+        ("Návody", "/guides", "btn btn-sm", ""),
         ("Status", "/status", "btn btn-sm", ' target="_blank"'),
         ("Stáhnout .EXE", "/api/agent/download-exe", "btn btn-sm btn-primary", ""),
     ]
