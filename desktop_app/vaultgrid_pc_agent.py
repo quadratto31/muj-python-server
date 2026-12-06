@@ -17,6 +17,7 @@ import uuid
 import queue
 import ctypes
 import shutil
+import socket
 import base64
 import asyncio
 import hashlib
@@ -36,7 +37,7 @@ from tkinter import ttk, filedialog, messagebox
 if os.name == "nt":
     import winreg
 
-AGENT_VERSION = "3.0.0"
+AGENT_VERSION = "3.1.0"
 DEFAULT_GITHUB_REPO = "quadratto31/muj-python-server"
 APP_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "VaultGrid")
 VDRIVE_CACHE_DIR = os.path.join(APP_DIR, "vdrive_cache")
@@ -137,6 +138,19 @@ def get_windows_drives() -> list[str]:
     return [f"{chr(65 + i)}:\\" for i in range(26) if bitmask & (1 << i)]
 
 
+def _get_mac_and_ip() -> tuple[str, str]:
+    mac_int = uuid.getnode()
+    mac = ":".join(f"{(mac_int >> ele) & 0xff:02x}" for ele in range(40, -1, -8)).upper()
+    ip = ""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("8.8.8.8", 80))
+            ip = s.getsockname()[0]
+    except Exception:
+        pass
+    return mac, ip
+
+
 def get_system_stats() -> dict:
     cfg = load_cfg()
     cpu, ram = "-", "-"
@@ -146,7 +160,8 @@ def get_system_stats() -> dict:
         ram = round(psutil.virtual_memory().percent, 1)
     except Exception:
         pass
-    return {"cpu": cpu, "ram": ram, "drives": get_windows_drives(), "tunnels": cfg.get("tunnels", [])}
+    mac, ip = _get_mac_and_ip()
+    return {"cpu": cpu, "ram": ram, "drives": get_windows_drives(), "tunnels": cfg.get("tunnels", []), "mac": mac, "local_ip": ip}
 
 
 def upload_single_file(server_url: str, token: str, cloud_folder: str, local_bytes_or_path, filename: str = "") -> dict:
@@ -583,7 +598,59 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
             if os.name == "nt":
                 subprocess.Popen("rundll32.exe powrprof.dll,SetSuspendState 0,1,0", shell=True, creationflags=NO_WIN)
             return {"req_id": req_id, "ok": True, "message": "Přechod do spánku."}
+if cmd == "mouse_click" and os.name == "nt":
+            u32 = ctypes.windll.user32
+            sw, sh = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
+            px = int(float(msg.get("x_pct", 0.5)) * sw)
+            py = int(float(msg.get("y_pct", 0.5)) * sh)
+            u32.SetCursorPos(px, py)
+            btn = msg.get("button", "left")
+            if btn == "right":
+                u32.mouse_event(0x0008, 0, 0, 0, 0)
+                u32.mouse_event(0x0010, 0, 0, 0, 0)
+            elif btn == "double":
+                for _ in range(2):
+                    u32.mouse_event(0x0002, 0, 0, 0, 0)
+                    u32.mouse_event(0x0004, 0, 0, 0, 0)
+            else:
+                u32.mouse_event(0x0002, 0, 0, 0, 0)
+                u32.mouse_event(0x0004, 0, 0, 0, 0)
+            return {"req_id": req_id, "ok": True}
 
+        if cmd == "key_text" and os.name == "nt":
+            txt = str(msg.get("text") or "")
+            ps_txt = txt.replace("'", "''")
+            ps_cmd = f"Add-Type -AssemblyName System.Windows.Forms; [System.Windows.Forms.SendKeys]::SendWait('{ps_txt}')"
+            subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], creationflags=NO_WIN, timeout=8)
+            return {"req_id": req_id, "ok": True}
+
+        if cmd == "key_combo" and os.name == "nt":
+            u32 = ctypes.windll.user32
+            combo = msg.get("combo", "")
+            vk_map = {"enter": 0x0D, "backspace": 0x08, "esc": 0x1B, "win": 0x5B}
+            if combo in vk_map:
+                vk = vk_map[combo]
+                u32.keybd_event(vk, 0, 0, 0)
+                u32.keybd_event(vk, 0, 2, 0)
+            elif combo == "alt+tab":
+                u32.keybd_event(0x12, 0, 0, 0); u32.keybd_event(0x09, 0, 0, 0)
+                u32.keybd_event(0x09, 0, 2, 0); u32.keybd_event(0x12, 0, 2, 0)
+            elif combo in ("ctrl+c", "ctrl+v", "ctrl+s"):
+                k = ord(combo.split("+")[1].upper())
+                u32.keybd_event(0x11, 0, 0, 0); u32.keybd_event(k, 0, 0, 0)
+                u32.keybd_event(k, 0, 2, 0); u32.keybd_event(0x11, 0, 2, 0)
+            return {"req_id": req_id, "ok": True}
+
+        if cmd == "wol_send":
+            mac_raw = str(msg.get("mac") or "").replace(":", "").replace("-", "").strip()
+            if len(mac_raw) == 12:
+                pkt = b"\xff" * 6 + bytes.fromhex(mac_raw) * 16
+                with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+                    s.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+                    s.sendto(pkt, ("255.255.255.255", 9))
+                log_msg(f"[Wake-on-LAN] Odeslán Magic Packet pro {mac_raw}")
+                return {"req_id": req_id, "ok": True}
+            return {"req_id": req_id, "ok": False, "error": "Neplatná MAC"}
         if cmd == "mount_webdav":
             return {"req_id": req_id, "ok": True, "message": mount_drive_letter("Z:", cfg.get("server_url", "").rstrip("/") + "/webdav/", cfg.get("username", "admin"))}
 
@@ -912,6 +979,11 @@ def main():
     parser.add_argument("--tray", action="store_true")
     parser.add_argument("--upload", default="")
     args = parser.parse_args()
+    if os.name == "nt":
+        try:
+            ctypes.windll.user32.SetProcessDPIAware()
+        except Exception:
+            pass
     cfg = load_cfg()
     if args.upload:
         if not (cfg.get("server_url") and cfg.get("api_token")):
