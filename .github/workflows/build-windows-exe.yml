@@ -27,9 +27,10 @@ jobs:
           python -m pip install --upgrade pip
           pip install pyinstaller websockets pystray pillow psutil
 
-      - name: Build VaultGrid-Agent.exe
+      - name: Build VaultGrid-Agent.exe & VaultGrid-Admin.exe
         run: |
           pyinstaller --onefile --windowed --name VaultGrid-Agent desktop_app/vaultgrid_pc_agent.py
+          pyinstaller --onefile --windowed --name VaultGrid-Admin desktop_app/vaultgrid_admin_exe.py
 
       - name: Install Inno Setup & Build VaultGrid-Setup.exe
         run: |
@@ -42,13 +43,15 @@ jobs:
           name: VaultGrid-Windows-Suite
           path: |
             dist/VaultGrid-Agent.exe
+            dist/VaultGrid-Admin.exe
             dist/VaultGrid-Setup.exe
 
       - name: Publish GitHub Release (agent-latest)
         uses: softprops/action-gh-release@v2
         with:
           tag_name: agent-latest
-          name: VaultGrid PC Agent v2.1.0 (Windows 11)
+          name: VaultGrid Windows Suite v3.1.0 (Agent + Setup + Admin)
           files: |
             dist/VaultGrid-Agent.exe
+            dist/VaultGrid-Admin.exe
             dist/VaultGrid-Setup.exe
