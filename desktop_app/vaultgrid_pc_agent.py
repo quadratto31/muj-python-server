@@ -1,16 +1,16 @@
 #!/usr/bin/env python3
 """
-VaultGrid PC Agent 3.0 TITAN for Windows 11
-- Virtual Cloud Drive V:\ (Soubory na vyžádání s LRU mezipamětí — 0 MB na SSD do otevření)
-- Edge HTTPS Tunnel Worker (/t/{slug}/ -> lokální port na PC)
-- Zero-Trust Mesh VPN / TCP Forwarder (RDP, NAS, kamery, tiskárny přes TLS WebSocket)
-- Bridge 2.0 (Živá obrazovka, PowerShell, Správce úloh, 4K streamování z PC)
-- Obousměrná synchronizace, Auto-Updater, Tray ikona & Samo-instalátor do Windows
+VaultGrid PC Agent 3.1 TITAN for Windows 11
+- TeamViewer 2.0 (Klikání myší, klávesnice, zkratky na živé obrazovce)
+- Wake-on-LAN (Registrace MAC adresy + relay probouzení)
+- Virtual Cloud Drive V:\ (On-demand cache — 0 MB na SSD do otevření)
+- Edge HTTPS Tunely (/t/{slug}/ -> lokální port na PC)
+- Zero-Trust Mesh VPN / TCP Forwarder
+- 4K Streaming, PowerShell, Správce úloh, Auto WebDAV Z:\, Sync
 """
 import io
 import os
 import sys
-import html
 import json
 import time
 import uuid
@@ -49,7 +49,7 @@ LOG_QUEUE: "queue.Queue[str]" = queue.Queue()
 STOP_EVENT = threading.Event()
 NO_WIN = 0x08000000 if os.name == "nt" else 0
 VDRIVE_PORT = 47888
-VDRIVE_MAX_CACHE_BYTES = 1500 * 1024 * 1024  # 1.5 GB LRU cache limit
+VDRIVE_MAX_CACHE_BYTES = 1500 * 1024 * 1024
 VDRIVE_MANIFEST_LOCK = threading.Lock()
 VDRIVE_FILES: list[dict] = []
 
@@ -91,28 +91,28 @@ def check_and_apply_update(silent: bool = False) -> None:
     repo = (cfg.get("github_repo") or DEFAULT_GITHUB_REPO).strip()
     api_url = f"https://api.github.com/repos/{repo}/releases/tags/agent-latest"
     try:
-        req = urllib.request.Request(api_url, headers={"User-Agent": "VaultGrid-Updater/3.0"})
+        req = urllib.request.Request(api_url, headers={"User-Agent": "VaultGrid-Updater/3.1"})
         with urllib.request.urlopen(req, timeout=10) as resp:
             rel = json.loads(resp.read().decode("utf-8"))
         exe_asset = next((a for a in (rel.get("assets") or []) if a.get("name") == "VaultGrid-Agent.exe"), None)
         if not exe_asset:
             if not silent:
-                messagebox.showinfo("Aktualizace", "Balíček VaultGrid-Agent.exe zatím nebyl v Releases nalezen.")
+                messagebox.showinfo("Aktualizace", "Balíček VaultGrid-Agent.exe nebyl v Releases nalezen.")
             return
         stamp = str(exe_asset.get("updated_at") or rel.get("published_at") or "")
         if stamp and stamp == cfg.get("release_stamp"):
             if not silent:
-                messagebox.showinfo("Aktualizace", f"Máte nejnovější verzi VaultGrid Agent ({AGENT_VERSION}).")
+                messagebox.showinfo("Aktualizace", f"Máte nejnovější verzi ({AGENT_VERSION}).")
             return
         if not getattr(sys, "frozen", False):
             if not silent:
-                messagebox.showinfo("Aktualizace", "Auto-update je aktivní jen u zkompilovaného .EXE.")
+                messagebox.showinfo("Aktualizace", "Auto-update funguje pouze u sestaveného .EXE souboru.")
             return
         if silent and not cfg.get("release_stamp"):
             cfg["release_stamp"] = stamp
             save_cfg(cfg)
             return
-        if not messagebox.askyesno("Aktualizace", "Je dostupná nová verze VaultGrid-Agent.exe! Stáhnout a aktualizovat?"):
+        if not messagebox.askyesno("Aktualizace", "Je dostupná nová verze VaultGrid Agent! Stáhnout a aktualizovat?"):
             return
 
         new_exe = os.path.join(tempfile.gettempdir(), "VaultGrid-Agent.new.exe")
@@ -183,9 +183,6 @@ def upload_single_file(server_url: str, token: str, cloud_folder: str, local_byt
         return json.loads(r.read().decode("utf-8"))
 
 
-# ==============================================================================
-# #1 VIRTUÁLNÍ DISK V:\ (ON-DEMAND STREAMING CLOUD CACHE — 0 MB NA SSD)
-# ==============================================================================
 def refresh_vdrive_manifest() -> None:
     global VDRIVE_FILES
     cfg = load_cfg()
@@ -433,9 +430,6 @@ def install_into_windows(cfg: dict) -> str:
         return f"Chyba: {exc}"
 
 
-# ==============================================================================
-# OBOUSMĚRNÁ SYNCHRONIZACE, EDGE HTTP PROXY (#3) & ZERO-TRUST TCP RELAY (#4)
-# ==============================================================================
 def _sha256_file(path: str) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -567,38 +561,7 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
             img.convert("RGB").save(buf, format="JPEG", quality=68)
             return {"req_id": req_id, "ok": True, "b64": base64.b64encode(buf.getvalue()).decode("ascii")}
 
-        if cmd == "exec":
-            ps_cmd = msg.get("command", "")
-            res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], capture_output=True, text=True, timeout=18, creationflags=NO_WIN)
-            return {"req_id": req_id, "ok": True, "output": ((res.stdout or "") + (res.stderr or "")).strip() or "(bez výstupu)"}
-
-        if cmd == "procs":
-            import psutil
-            procs = []
-            for p in psutil.process_iter(["pid", "name", "memory_info"]):
-                try:
-                    mi = p.info.get("memory_info")
-                    procs.append({"pid": p.info["pid"], "name": p.info["name"] or "", "mem_mb": round((mi.rss / (1024 * 1024)), 1) if mi else 0})
-                except Exception:
-                    pass
-            procs.sort(key=lambda x: x["mem_mb"], reverse=True)
-            return {"req_id": req_id, "ok": True, "procs": procs[:25]}
-
-        if cmd == "kill":
-            import psutil
-            psutil.Process(int(msg.get("pid") or 0)).terminate()
-            return {"req_id": req_id, "ok": True, "message": "Proces ukončen."}
-
-        if cmd == "lock_pc":
-            if os.name == "nt":
-                ctypes.windll.user32.LockWorkStation()
-            return {"req_id": req_id, "ok": True, "message": "Počítač uzamčen."}
-
-        if cmd == "sleep_pc":
-            if os.name == "nt":
-                subprocess.Popen("rundll32.exe powrprof.dll,SetSuspendState 0,1,0", shell=True, creationflags=NO_WIN)
-            return {"req_id": req_id, "ok": True, "message": "Přechod do spánku."}
-if cmd == "mouse_click" and os.name == "nt":
+        if cmd == "mouse_click" and os.name == "nt":
             u32 = ctypes.windll.user32
             sw, sh = u32.GetSystemMetrics(0), u32.GetSystemMetrics(1)
             px = int(float(msg.get("x_pct", 0.5)) * sw)
@@ -651,6 +614,39 @@ if cmd == "mouse_click" and os.name == "nt":
                 log_msg(f"[Wake-on-LAN] Odeslán Magic Packet pro {mac_raw}")
                 return {"req_id": req_id, "ok": True}
             return {"req_id": req_id, "ok": False, "error": "Neplatná MAC"}
+
+        if cmd == "exec":
+            ps_cmd = msg.get("command", "")
+            res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], capture_output=True, text=True, timeout=18, creationflags=NO_WIN)
+            return {"req_id": req_id, "ok": True, "output": ((res.stdout or "") + (res.stderr or "")).strip() or "(bez výstupu)"}
+
+        if cmd == "procs":
+            import psutil
+            procs = []
+            for p in psutil.process_iter(["pid", "name", "memory_info"]):
+                try:
+                    mi = p.info.get("memory_info")
+                    procs.append({"pid": p.info["pid"], "name": p.info["name"] or "", "mem_mb": round((mi.rss / (1024 * 1024)), 1) if mi else 0})
+                except Exception:
+                    pass
+            procs.sort(key=lambda x: x["mem_mb"], reverse=True)
+            return {"req_id": req_id, "ok": True, "procs": procs[:25]}
+
+        if cmd == "kill":
+            import psutil
+            psutil.Process(int(msg.get("pid") or 0)).terminate()
+            return {"req_id": req_id, "ok": True, "message": "Proces ukončen."}
+
+        if cmd == "lock_pc":
+            if os.name == "nt":
+                ctypes.windll.user32.LockWorkStation()
+            return {"req_id": req_id, "ok": True, "message": "Počítač uzamčen."}
+
+        if cmd == "sleep_pc":
+            if os.name == "nt":
+                subprocess.Popen("rundll32.exe powrprof.dll,SetSuspendState 0,1,0", shell=True, creationflags=NO_WIN)
+            return {"req_id": req_id, "ok": True, "message": "Přechod do spánku."}
+
         if cmd == "mount_webdav":
             return {"req_id": req_id, "ok": True, "message": mount_drive_letter("Z:", cfg.get("server_url", "").rstrip("/") + "/webdav/", cfg.get("username", "admin"))}
 
@@ -746,7 +742,7 @@ async def ws_bridge_loop() -> None:
         url = f"{ws_base}/ws/pc-bridge?token={tok}&pc={urllib.parse.quote(cfg.get('pc_name', 'Windows-PC'))}"
         try:
             async with websockets.connect(url, max_size=64 * 1024 * 1024) as ws:
-                log_msg("Bridge 3.0 připojen (/my-pc & Edge Tunely ONLINE).")
+                log_msg("Bridge 3.1 připojen (/my-pc & Edge Tunely ONLINE).")
                 async def hb():
                     while not STOP_EVENT.is_set():
                         await ws.send(json.dumps({"type": "heartbeat", "stats": get_system_stats()}))
@@ -767,9 +763,6 @@ async def ws_bridge_loop() -> None:
             await asyncio.sleep(5)
 
 
-# ==============================================================================
-# GUI APLIKACE (3 ZÁLOŽKY: PŘIPOJENÍ & DISKY V/Z | EDGE TUNELY | MESH VPN)
-# ==============================================================================
 class VaultGridApp:
     def __init__(self, start_minimized: bool = False) -> None:
         self.cfg = load_cfg()
@@ -787,12 +780,12 @@ class VaultGridApp:
         header = tk.Frame(self.root, bg="#070b12", padx=16, pady=10)
         header.pack(fill="x")
         tk.Label(header, text=f"⚡ VaultGrid PC Agent v{AGENT_VERSION} TITAN", fg="#38bdf8", bg="#070b12", font=("Segoe UI", 15, "bold")).pack(anchor="w")
-        tk.Label(header, text="Virtuální disk V:\\ (0 MB SSD) • Edge HTTPS Tunely • Zero-Trust Mesh VPN • Auto WebDAV Z:\\", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w")
+        tk.Label(header, text="TeamViewer • Wake-on-LAN • Virtuální disk V:\\ (0 MB) • Edge Tunely • Zero-Trust Mesh VPN", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w")
 
         nb = ttk.Notebook(self.root)
         nb.pack(fill="both", expand=True, padx=14, pady=(0, 10))
 
-        # --- TAB 1: ZÁKLADNÍ PŘIPOJENÍ & DISKY ---
+        # --- TAB 1: PŘIPOJENÍ & DISKY ---
         t1 = tk.Frame(nb, bg="#070b12", padx=12, pady=10)
         nb.add(t1, text="Připojení & Disky (V:\\ / Z:\\)")
 
@@ -827,7 +820,7 @@ class VaultGridApp:
         self.log_box = tk.Text(t1, height=11, bg="#02050c", fg="#38bdf8", font=("Consolas", 9), relief="flat")
         self.log_box.pack(fill="both", expand=True, pady=(8, 0))
 
-        # --- TAB 2: EDGE HTTPS TUNELY (#3) ---
+        # --- TAB 2: EDGE TUNELY ---
         t2 = tk.Frame(nb, bg="#070b12", padx=12, pady=10)
         nb.add(t2, text="Edge Tunely (/t/...)")
         tk.Label(t2, text="Vystavte lokální web, Ollama AI nebo Docker z tohoto PC na veřejnou adresu /t/{slug}/", fg="#94a3b8", bg="#070b12").pack(anchor="w", pady=(0, 8))
@@ -839,6 +832,8 @@ class VaultGridApp:
         self.t_pub = tk.BooleanVar(value=True)
         tk.Label(r2, text="Slug:", fg="#cbd5e1", bg="#070b12").pack(side="left")
         self.t_slug.pack(side="left", padx=4, ipady=4)
+        tk.Label(r2, text="Cíl:", fg="#cbd5e1", bg="#070b12").pack(side="left")
+        self.t_target.pack(side="left", fill="x", expand=True, padx=4, ipady=4)
         tk.Checkbutton(r2, text="Veřejný", variable=self.t_pub, bg="#070b12", fg="#e2e8f0", selectcolor="#111928").pack(side="left")
         tk.Button(r2, text="+ Přidat Tunel", command=self.add_tunnel, bg="#38bdf8", fg="#050a14", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
 
@@ -850,7 +845,7 @@ class VaultGridApp:
         tk.Button(b2, text="Otevřít /tunnels v prohlížeči", command=lambda: webbrowser.open(self.vars["server_url"].get().rstrip("/") + "/tunnels"), bg="#1e293b", fg="#fff", relief="flat", padx=10, pady=5).pack(side="right")
         self.refresh_tunnel_list()
 
-        # --- TAB 3: ZERO-TRUST MESH VPN / TCP FORWARDER (#4) ---
+        # --- TAB 3: ZERO-TRUST MESH VPN ---
         t3 = tk.Frame(nb, bg="#070b12", padx=12, pady=10)
         nb.add(t3, text="Zero-Trust VPN (RDP / LAN)")
         tk.Label(t3, text="Připojte se z tohoto PC ke Vzdálené ploše (RDP 3389), routeru nebo NASu na jiném vašem PC:", fg="#94a3b8", bg="#070b12").pack(anchor="w", pady=(0, 10))
@@ -975,15 +970,16 @@ class VaultGridApp:
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--tray", action="store_true")
-    parser.add_argument("--upload", default="")
-    args = parser.parse_args()
     if os.name == "nt":
         try:
             ctypes.windll.user32.SetProcessDPIAware()
         except Exception:
             pass
+
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--tray", action="store_true")
+    parser.add_argument("--upload", default="")
+    args = parser.parse_args()
     cfg = load_cfg()
     if args.upload:
         if not (cfg.get("server_url") and cfg.get("api_token")):
