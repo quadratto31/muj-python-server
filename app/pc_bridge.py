@@ -210,8 +210,15 @@ MY_PC_HTML = r"""<!DOCTYPE html>
     }
     function toggleLiveScreen() {
       const btn = document.getElementById('btn-live-scr');
-      if (liveTimer) { clearInterval(liveTimer); liveTimer = null; btn.textContent = 'Zapnout živý přenos (2 FPS)'; }
-      else { takeScreenshot(); liveTimer = setInterval(takeScreenshot, 550); btn.textContent = 'Zastavit živý přenos'; }
+      if (liveTimer) {
+        clearInterval(liveTimer); liveTimer = null;
+        btn.textContent = 'Zapnout živý přenos (Turbo)';
+      } else {
+        takeScreenshot();
+        // Zrychleno na 100 ms (~10 FPS) díky mss!
+        liveTimer = setInterval(takeScreenshot, 100);
+        btn.textContent = 'Zastavit živý přenos';
+      }
     }
     async function onScreenClick(ev, btnType) {
       if (!activeAgent || !document.getElementById('chk-tv-mouse').checked) return;
