@@ -16,13 +16,21 @@ jobs:
       - name: Checkout repo
         uses: actions/checkout@v4
 
-      - name: Patch main.py with Auto-Discovery Loader
+      - name: Fix & Patch main.py
         run: |
           python3 - << 'EOF'
+          import re
           import textwrap
 
           with open("main.py", "r", encoding="utf-8") as f:
               txt = f.read()
+
+          # Oprava případně chybějících ''' před return Response(content=script.encode
+          txt = re.sub(
+              r'(if __name__ == "__main__": main\(\)\s*\n)(?!\s*\'\'\')(\s*return Response\(content=script\.encode)',
+              r"\1'''\n\2",
+              txt,
+          )
 
           candidates = []
           for m in ("# 13. MODULÁRNÍ ROZŠÍŘENÍ", "MODULE_STATUS", "from app.realtime", 'if __name__ == "__main__":'):
@@ -34,7 +42,6 @@ jobs:
               raise SystemExit("Nenalezen konec main.py")
 
           cut_idx = min(candidates)
-          # Ořízne případnou linku '# ====' těsně před sekcí 13
           banner_idx = txt.rfind("# =====", max(0, cut_idx - 120), cut_idx)
           if banner_idx != -1:
               cut_idx = banner_idx
@@ -101,7 +108,18 @@ jobs:
           ''').lstrip("\n")
 
           patched = txt[:cut_idx].rstrip() + "\n\n\n" + clean_tail
-          compile(patched, "main.py", "exec")
+
+          try:
+              compile(patched, "main.py", "exec")
+          except SyntaxError as se:
+              lines = patched.splitlines()
+              lo = max(0, (se.lineno or 1) - 15)
+              hi = min(len(lines), (se.lineno or 1) + 5)
+              print(f"SYNTAX ERROR na radku {se.lineno}: {se.msg}")
+              for i in range(lo, hi):
+                  print(f"{i+1:5d}: {lines[i]}")
+              raise
+
           with open("main.py", "w", encoding="utf-8") as f:
               f.write(patched)
           print("main.py uspesne vycisten, overen a ulozen!")
@@ -112,4 +130,4 @@ jobs:
           git config user.name "VaultGrid Bot"
           git config user.email "bot@vaultgrid.cloud"
           git add main.py
-          git diff --cached --quiet || (git commit -m "Auto-wire app/* discovery loader in main.py" && git push)
+          git diff --cached --quiet || (git commit -m "Fix & Auto-wire app/* discovery loader in main.py" && git push)
