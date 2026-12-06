@@ -767,13 +767,11 @@ class VaultGridApp:
 
         r2 = tk.Frame(t2, bg="#070b12")
         r2.pack(fill="x", pady=4)
-        self.t_slug = tk.Entry(r2, bg="#111928", fg="#fff", relief="flat"); self.t_slug.insert(0, "muj-web")
+        self.t_slug = tk.Entry(r2, bg="#111928", fg="#fff", relief="flat", width=14); self.t_slug.insert(0, "muj-web")
         self.t_target = tk.Entry(r2, bg="#111928", fg="#fff", relief="flat"); self.t_target.insert(0, "http://127.0.0.1:3000")
         self.t_pub = tk.BooleanVar(value=True)
         tk.Label(r2, text="Slug:", fg="#cbd5e1", bg="#070b12").pack(side="left")
-        self.t_slug.pack(side="left", padx=4, ipady=4, width=12)
-        tk.Label(r2, text="Cíl:", fg="#cbd5e1", bg="#070b12").pack(side="left")
-        self.t_target.pack(side="left", fill="x", expand=True, padx=4, ipady=4)
+        self.t_slug.pack(side="left", padx=4, ipady=4)
         tk.Checkbutton(r2, text="Veřejný", variable=self.t_pub, bg="#070b12", fg="#e2e8f0", selectcolor="#111928").pack(side="left")
         tk.Button(r2, text="+ Přidat Tunel", command=self.add_tunnel, bg="#38bdf8", fg="#050a14", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
 
