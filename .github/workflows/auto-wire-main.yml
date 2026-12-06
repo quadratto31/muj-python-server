@@ -1,0 +1,121 @@
+name: Auto-Wire VaultGrid Main.py
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/auto-wire-main.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  patch-main:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Patch main.py with Auto-Discovery Loader
+        run: |
+          python3 - << 'EOF'
+          import re
+
+          with open("main.py", "r", encoding="utf-8") as f:
+              txt = f.read()
+
+          new_section = '''# ==============================================================================
+          # 13. MODULÁRNÍ ROZŠÍŘENÍ (PLNÝ AUTO-DISCOVERY LOADER PRO APP/*.PY)
+          # ==============================================================================
+          import pkgutil
+          import importlib
+
+          MODULE_STATUS: Dict[str, str] = {}
+
+          _APP_CTX = {
+              "STATE": STATE,
+              "STATE_LOCK": STATE_LOCK,
+              "PLANS": PLANS,
+              "NODE_ID": NODE_ID,
+              "IS_MASTER_NODE": IS_MASTER_NODE,
+              "PUBLIC_URL": PUBLIC_URL,
+              "APP_VERSION": APP_VERSION,
+              "save_state": save_state,
+              "add_audit": add_audit,
+              "now_iso": now_iso,
+              "require_user": require_user,
+              "current_user": current_user,
+              "verify_session": verify_session,
+              "resolve_api_token": resolve_api_token,
+              "_provision_node_core": _provision_node_core,
+              "_ensure_folder_path": _ensure_folder_path,
+              "_upload_blob_with_raid1": _upload_blob_with_raid1,
+              "_read_item_bytes": _read_item_bytes,
+              "_folder_path_str": _folder_path_str,
+              "is_folder_raid1": is_folder_raid1,
+              "index_item_for_ai": index_item_for_ai,
+              "supabase": supabase,
+              "hf_api": hf_api,
+          }
+
+          for _finder, _mod_name, _ispkg in sorted(pkgutil.iter_modules(["app"]), key=lambda x: x[1]):
+              if _mod_name.startswith("_"):
+                  continue
+              try:
+                  _mod = importlib.import_module(f"app.{_mod_name}")
+                  for _attr in dir(_mod):
+                      if _attr.startswith("register_") and callable(getattr(_mod, _attr)):
+                          _res = getattr(_mod, _attr)(app, _APP_CTX)
+                          if _mod_name == "realtime":
+                              WS_HUB = _res
+                          MODULE_STATUS[_mod_name] = "OK"
+              except Exception as _exc:
+                  MODULE_STATUS[_mod_name] = f"ERROR: {_exc}"
+                  print(f"[VaultGrid Module {_mod_name}] {_exc}")
+
+
+          @app.get("/api/modules/status")
+          def api_modules_status():
+              return {"node_id": NODE_ID, "modules": MODULE_STATUS}
+
+
+          '''
+
+          # Najde začátek sekce 13 (nebo blok před if __name__ == "__main__":)
+          marker = "# 13. MODULÁRNÍ ROZŠÍŘENÍ"
+          end_marker = 'if __name__ == "__main__":'
+          if end_marker not in txt:
+              raise SystemExit("Nenalezen konec main.py")
+
+          if marker in txt:
+              start_idx = txt.rfind("# =====", 0, txt.index(marker))
+              if start_idx == -1:
+                  start_idx = txt.index(marker)
+          elif "MODULE_STATUS:" in txt:
+              start_idx = txt.index("MODULE_STATUS:")
+          else:
+              start_idx = txt.index(end_marker)
+
+          end_idx = txt.index(end_marker)
+          patched = txt[:start_idx] + new_section + txt[end_idx:]
+
+          # Odstraní případné mezery ze staršího zápisu uvnitř new_section
+          lines = []
+          for line in new_section.splitlines():
+              lines.append(line[10:] if line.startswith("          ") else line)
+          clean_section = "\n".join(lines) + "\n"
+          patched = txt[:start_idx] + clean_section + txt[end_idx:]
+
+          # Ověří syntaxi před uložením!
+          compile(patched, "main.py", "exec")
+          with open("main.py", "w", encoding="utf-8") as f:
+              f.write(patched)
+          print("main.py uspesne aktualizovan a overen!")
+          EOF
+
+      - name: Commit & Push main.py
+        run: |
+          git config user.name "VaultGrid Bot"
+          git config user.email "bot@vaultgrid.cloud"
+          git add main.py
+          git diff --cached --quiet || (git commit -m "Auto-wire app/* discovery loader in main.py" && git push)
