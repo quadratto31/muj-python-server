@@ -5284,9 +5284,13 @@ async def fleet_order_res(request: Request):
     save_state(STATE, sync_hf=True)
     return {"ok": True}
 
+
 # ==============================================================================
-# 13. MODULÁRNÍ ROZŠÍŘENÍ (REALTIME WS, WIN11 AGENT, SAAS BILLING, OS DESKTOP)
+# 13. MODULÁRNÍ ROZŠÍŘENÍ (PLNÝ AUTO-DISCOVERY LOADER PRO APP/*.PY)
 # ==============================================================================
+import pkgutil
+import importlib
+
 MODULE_STATUS: Dict[str, str] = {}
 
 _APP_CTX = {
@@ -5315,20 +5319,17 @@ _APP_CTX = {
     "hf_api": hf_api,
 }
 
-for _mod_name, _import_path, _fn_name in (
-    ("realtime", "app.realtime", "register_realtime"),
-    ("desktop_agent", "app.desktop_agent", "register_desktop_agent"),
-    ("saas_billing", "app.saas_billing", "register_saas_billing"),
-    ("desktop_os_ui", "app.desktop_os_ui", "register_desktop_os_ui"),
-    ("pc_bridge", "app.pc_bridge", "register_pc_bridge"),
-    ("mesh_photos", "app.mesh_photos", "register_mesh_photos"),
-):
+for _finder, _mod_name, _ispkg in sorted(pkgutil.iter_modules(["app"]), key=lambda x: x[1]):
+    if _mod_name.startswith("_"):
+        continue
     try:
-        _mod = __import__(_import_path, fromlist=[_fn_name])
-        _res = getattr(_mod, _fn_name)(app, _APP_CTX)
-        if _mod_name == "realtime":
-            WS_HUB = _res
-        MODULE_STATUS[_mod_name] = "OK"
+        _mod = importlib.import_module(f"app.{_mod_name}")
+        for _attr in dir(_mod):
+            if _attr.startswith("register_") and callable(getattr(_mod, _attr)):
+                _res = getattr(_mod, _attr)(app, _APP_CTX)
+                if _mod_name == "realtime":
+                    WS_HUB = _res
+                MODULE_STATUS[_mod_name] = "OK"
     except Exception as _exc:
         MODULE_STATUS[_mod_name] = f"ERROR: {_exc}"
         print(f"[VaultGrid Module {_mod_name}] {_exc}")
@@ -5337,6 +5338,8 @@ for _mod_name, _import_path, _fn_name in (
 @app.get("/api/modules/status")
 def api_modules_status():
     return {"node_id": NODE_ID, "modules": MODULE_STATUS}
+
+
 if __name__ == "__main__":
     import uvicorn
     uvicorn.run(app, host="0.0.0.0", port=int(os.getenv("PORT", "8000")))
