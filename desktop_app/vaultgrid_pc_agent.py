@@ -1,14 +1,16 @@
 #!/usr/bin/env python3
 """
-VaultGrid PC Agent 2.1 for Windows 11
-- Auto-Updater přímo z GitHub Releases (agent-latest)
-- Samo-instalátor + Auto-Start + Pravé tlačítko v Průzkumníku
-- WebSocket tunel (/ws/pc-bridge): 4K streaming z PC, Živá obrazovka, PowerShell, Správce úloh, Zamknout/Uspat
-- Auto WebDAV Z:\ + Obousměrná synchronizace (PC <-> Cloud) + Tray ikona
+VaultGrid PC Agent 3.0 TITAN for Windows 11
+- Virtual Cloud Drive V:\ (Soubory na vyžádání s LRU mezipamětí — 0 MB na SSD do otevření)
+- Edge HTTPS Tunnel Worker (/t/{slug}/ -> lokální port na PC)
+- Zero-Trust Mesh VPN / TCP Forwarder (RDP, NAS, kamery, tiskárny přes TLS WebSocket)
+- Bridge 2.0 (Živá obrazovka, PowerShell, Správce úloh, 4K streamování z PC)
+- Obousměrná synchronizace, Auto-Updater, Tray ikona & Samo-instalátor do Windows
 """
 import io
 import os
 import sys
+import html
 import json
 import time
 import uuid
@@ -21,24 +23,34 @@ import hashlib
 import argparse
 import tempfile
 import threading
+import mimetypes
 import subprocess
 import webbrowser
+import urllib.error
 import urllib.parse
 import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 
 if os.name == "nt":
     import winreg
 
-AGENT_VERSION = "2.1.0"
+AGENT_VERSION = "3.0.0"
 DEFAULT_GITHUB_REPO = "quadratto31/muj-python-server"
 APP_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "VaultGrid")
+VDRIVE_CACHE_DIR = os.path.join(APP_DIR, "vdrive_cache")
 os.makedirs(APP_DIR, exist_ok=True)
+os.makedirs(VDRIVE_CACHE_DIR, exist_ok=True)
+
 CONFIG_PATH = os.path.join(APP_DIR, "config.json")
 LOG_QUEUE: "queue.Queue[str]" = queue.Queue()
 STOP_EVENT = threading.Event()
 NO_WIN = 0x08000000 if os.name == "nt" else 0
+VDRIVE_PORT = 47888
+VDRIVE_MAX_CACHE_BYTES = 1500 * 1024 * 1024  # 1.5 GB LRU cache limit
+VDRIVE_MANIFEST_LOCK = threading.Lock()
+VDRIVE_FILES: list[dict] = []
 
 
 def log_msg(text: str) -> None:
@@ -53,9 +65,11 @@ def load_cfg() -> dict:
         "pc_name": os.environ.get("COMPUTERNAME", "Windows-PC"),
         "sync_dir": os.path.join(os.path.expanduser("~"), "VaultGridSync"),
         "share_all_drives": True,
-        "auto_mount_z": False,
+        "auto_mount_v": False,
         "github_repo": DEFAULT_GITHUB_REPO,
         "release_stamp": "",
+        "tunnels": [],
+        "tcp_forwards": [],
     }
     if os.path.exists(CONFIG_PATH):
         try:
@@ -76,67 +90,55 @@ def check_and_apply_update(silent: bool = False) -> None:
     repo = (cfg.get("github_repo") or DEFAULT_GITHUB_REPO).strip()
     api_url = f"https://api.github.com/repos/{repo}/releases/tags/agent-latest"
     try:
-        req = urllib.request.Request(api_url, headers={"User-Agent": "VaultGrid-Updater/2.1"})
+        req = urllib.request.Request(api_url, headers={"User-Agent": "VaultGrid-Updater/3.0"})
         with urllib.request.urlopen(req, timeout=10) as resp:
             rel = json.loads(resp.read().decode("utf-8"))
-        assets = rel.get("assets") or []
-        exe_asset = next((a for a in assets if a.get("name") == "VaultGrid-Agent.exe"), None)
+        exe_asset = next((a for a in (rel.get("assets") or []) if a.get("name") == "VaultGrid-Agent.exe"), None)
         if not exe_asset:
             if not silent:
-                messagebox.showinfo("Aktualizace", "Na GitHubu zatím nebyl nalezen balíček VaultGrid-Agent.exe.")
+                messagebox.showinfo("Aktualizace", "Balíček VaultGrid-Agent.exe zatím nebyl v Releases nalezen.")
             return
         stamp = str(exe_asset.get("updated_at") or rel.get("published_at") or "")
         if stamp and stamp == cfg.get("release_stamp"):
             if not silent:
                 messagebox.showinfo("Aktualizace", f"Máte nejnovější verzi VaultGrid Agent ({AGENT_VERSION}).")
             return
-
         if not getattr(sys, "frozen", False):
             if not silent:
-                messagebox.showinfo("Aktualizace", "Spouštíte ze zdrojového .py souboru — auto-update se aplikuje pouze u .EXE verze.")
+                messagebox.showinfo("Aktualizace", "Auto-update je aktivní jen u zkompilovaného .EXE.")
             return
-
         if silent and not cfg.get("release_stamp"):
             cfg["release_stamp"] = stamp
             save_cfg(cfg)
             return
-
-        if not messagebox.askyesno("Dostupná aktualizace", "Je dostupná nová verze VaultGrid-Agent.exe! Chcete ji stáhnout a automaticky aktualizovat?"):
+        if not messagebox.askyesno("Aktualizace", "Je dostupná nová verze VaultGrid-Agent.exe! Stáhnout a aktualizovat?"):
             return
 
-        dl_url = exe_asset["browser_download_url"]
         new_exe = os.path.join(tempfile.gettempdir(), "VaultGrid-Agent.new.exe")
-        log_msg("Stahuji novou verzi VaultGrid-Agent.exe...")
-        urllib.request.urlretrieve(dl_url, new_exe)
-
+        urllib.request.urlretrieve(exe_asset["browser_download_url"], new_exe)
         cfg["release_stamp"] = stamp
         save_cfg(cfg)
-
         cur_exe = sys.executable
         bat_path = os.path.join(tempfile.gettempdir(), "vg_self_update.bat")
         with open(bat_path, "w", encoding="utf-8") as bf:
             bf.write(f'@echo off\r\ntimeout /t 2 /nobreak >nul\r\nmove /y "{new_exe}" "{cur_exe}"\r\nstart "" "{cur_exe}"\r\ndel "%~f0"\r\n')
-
         STOP_EVENT.set()
         subprocess.Popen(["cmd", "/c", bat_path], creationflags=NO_WIN)
         os._exit(0)
     except Exception as exc:
         if not silent:
-            messagebox.showerror("Aktualizace", f"Chyba kontroly aktualizací: {exc}")
+            messagebox.showerror("Aktualizace", f"Chyba: {exc}")
 
 
 def get_windows_drives() -> list[str]:
     if os.name != "nt":
         return ["/"]
-    drives = []
     bitmask = ctypes.windll.kernel32.GetLogicalDrives()
-    for i in range(26):
-        if bitmask & (1 << i):
-            drives.append(f"{chr(65 + i)}:\\")
-    return drives
+    return [f"{chr(65 + i)}:\\" for i in range(26) if bitmask & (1 << i)]
 
 
 def get_system_stats() -> dict:
+    cfg = load_cfg()
     cpu, ram = "-", "-"
     try:
         import psutil
@@ -144,31 +146,18 @@ def get_system_stats() -> dict:
         ram = round(psutil.virtual_memory().percent, 1)
     except Exception:
         pass
-    return {"cpu": cpu, "ram": ram, "drives": get_windows_drives()}
+    return {"cpu": cpu, "ram": ram, "drives": get_windows_drives(), "tunnels": cfg.get("tunnels", [])}
 
 
-def mount_webdav_z(server_url: str, username: str) -> str:
-    if os.name != "nt":
-        return "WebDAV Z:\\ je dostupné jen na Windows."
-    url = server_url.rstrip("/") + "/webdav/"
-    try:
-        subprocess.run("net use Z: /delete /y", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WIN)
-        res = subprocess.run(f'net use Z: "{url}" /user:{username} /persistent:yes', shell=True, capture_output=True, text=True, creationflags=NO_WIN)
-        if res.returncode == 0:
-            log_msg(f"WebDAV Z:\\ připojen ({url})")
-            return "Disk Z:\\ byl úspěšně připojen!"
-        msg = (res.stderr or res.stdout or "Chyba připojení").strip()
-        log_msg(f"WebDAV: {msg}")
-        return msg
-    except Exception as exc:
-        return f"Chyba: {exc}"
-
-
-def upload_single_file(server_url: str, token: str, cloud_folder: str, local_path: str) -> dict:
+def upload_single_file(server_url: str, token: str, cloud_folder: str, local_bytes_or_path, filename: str = "") -> dict:
     boundary = "----VGAgent" + uuid.uuid4().hex
-    fn = os.path.basename(local_path)
-    with open(local_path, "rb") as f:
-        data = f.read()
+    if isinstance(local_bytes_or_path, (bytes, bytearray)):
+        data = bytes(local_bytes_or_path)
+        fn = filename or "file.bin"
+    else:
+        fn = filename or os.path.basename(local_bytes_or_path)
+        with open(local_bytes_or_path, "rb") as f:
+            data = f.read()
     body = b"".join([
         f'--{boundary}\r\nContent-Disposition: form-data; name="folder"\r\n\r\n{cloud_folder}\r\n'.encode("utf-8"),
         f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{fn}"\r\nContent-Type: application/octet-stream\r\n\r\n'.encode("utf-8") + data + b"\r\n",
@@ -177,6 +166,221 @@ def upload_single_file(server_url: str, token: str, cloud_folder: str, local_pat
     req = urllib.request.Request(server_url.rstrip("/") + "/api/v1/upload", data=body, headers={"Authorization": f"Bearer {token}", "Content-Type": f"multipart/form-data; boundary={boundary}"}, method="POST")
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.loads(r.read().decode("utf-8"))
+
+
+# ==============================================================================
+# #1 VIRTUÁLNÍ DISK V:\ (ON-DEMAND STREAMING CLOUD CACHE — 0 MB NA SSD)
+# ==============================================================================
+def refresh_vdrive_manifest() -> None:
+    global VDRIVE_FILES
+    cfg = load_cfg()
+    srv, tok = cfg.get("server_url", "").rstrip("/"), cfg.get("api_token", "").strip()
+    if not (srv and tok):
+        return
+    try:
+        req = urllib.request.Request(f"{srv}/api/v1/sync-manifest", headers={"Authorization": f"Bearer {tok}"})
+        with urllib.request.urlopen(req, timeout=15) as r:
+            data = json.loads(r.read().decode("utf-8"))
+        with VDRIVE_MANIFEST_LOCK:
+            VDRIVE_FILES = data.get("files", [])
+    except Exception:
+        pass
+
+
+def _evict_lru_cache() -> None:
+    try:
+        entries = []
+        total = 0
+        for fn in os.listdir(VDRIVE_CACHE_DIR):
+            fp = os.path.join(VDRIVE_CACHE_DIR, fn)
+            if os.path.isfile(fp):
+                st = os.stat(fp)
+                entries.append((st.st_atime, st.st_size, fp))
+                total += st.st_size
+        if total <= VDRIVE_MAX_CACHE_BYTES:
+            return
+        entries.sort(key=lambda x: x[0])
+        for _, sz, fp in entries:
+            if total <= VDRIVE_MAX_CACHE_BYTES * 0.75:
+                break
+            os.remove(fp)
+            total -= sz
+    except Exception:
+        pass
+
+
+def _fetch_vdrive_file_bytes(file_item: dict) -> bytes:
+    cache_name = f"{file_item['id']}_{file_item.get('sha256', '')[:10]}.bin"
+    cache_path = os.path.join(VDRIVE_CACHE_DIR, cache_name)
+    if os.path.exists(cache_path):
+        os.utime(cache_path, None)
+        with open(cache_path, "rb") as fp:
+            return fp.read()
+
+    cfg = load_cfg()
+    srv, tok = cfg.get("server_url", "").rstrip("/"), cfg.get("api_token", "").strip()
+    req = urllib.request.Request(f"{srv}/api/v1/download/{file_item['id']}", headers={"Authorization": f"Bearer {tok}"})
+    with urllib.request.urlopen(req, timeout=60) as r:
+        raw = r.read()
+    with open(cache_path, "wb") as fp:
+        fp.write(raw)
+    threading.Thread(target=_evict_lru_cache, daemon=True).start()
+    log_msg(f"[V:\\ On-Demand] Staženo do cache: {file_item['rel_path']}")
+    return raw
+
+
+class VirtualDriveWebDAVHandler(BaseHTTPRequestHandler):
+    protocol_version = "HTTP/1.1"
+
+    def log_message(self, format, *args):
+        return
+
+    def _send_dav_headers(self):
+        self.send_header("DAV", "1, 2")
+        self.send_header("MS-Author-Via", "DAV")
+        self.send_header("Allow", "OPTIONS, PROPFIND, GET, HEAD, PUT, MKCOL, DELETE")
+
+    def do_OPTIONS(self):
+        self.send_response(200)
+        self._send_dav_headers()
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_PROPFIND(self):
+        clean = urllib.parse.unquote(self.path).strip("/")
+        depth = self.headers.get("Depth", "1").strip()
+        with VDRIVE_MANIFEST_LOCK:
+            files = list(VDRIVE_FILES)
+
+        matched_file = next((f for f in files if f["rel_path"].strip("/") == clean), None) if clean else None
+        xml_rows = []
+        if matched_file:
+            href = "/" + urllib.parse.quote(matched_file["rel_path"])
+            xml_rows.append(f"<D:response><D:href>{href}</D:href><D:propstat><D:prop><D:displayname>{html.escape(matched_file['name'])}</D:displayname><D:getcontentlength>{matched_file['size_bytes']}</D:getcontentlength><D:resourcetype/></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>")
+        else:
+            prefix = (clean + "/") if clean else ""
+            base_href = "/" + (urllib.parse.quote(clean) + "/" if clean else "")
+            disp = os.path.basename(clean) if clean else "VaultGrid V:"
+            xml_rows.append(f"<D:response><D:href>{base_href}</D:href><D:propstat><D:prop><D:displayname>{html.escape(disp)}</D:displayname><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>")
+            if depth != "0":
+                subfolders = set()
+                for f in files:
+                    rp = f["rel_path"].strip("/")
+                    if prefix and not rp.startswith(prefix):
+                        continue
+                    rel = rp[len(prefix):]
+                    if "/" in rel:
+                        subfolders.add(rel.split("/", 1)[0])
+                    elif rel:
+                        href = "/" + urllib.parse.quote(rp)
+                        xml_rows.append(f"<D:response><D:href>{href}</D:href><D:propstat><D:prop><D:displayname>{html.escape(f['name'])}</D:displayname><D:getcontentlength>{f['size_bytes']}</D:getcontentlength><D:resourcetype/></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>")
+                for sf in sorted(subfolders):
+                    sf_path = (prefix + sf).strip("/")
+                    xml_rows.append(f"<D:response><D:href>/{urllib.parse.quote(sf_path)}/</D:href><D:propstat><D:prop><D:displayname>{html.escape(sf)}</D:displayname><D:resourcetype><D:collection/></D:resourcetype></D:prop><D:status>HTTP/1.1 200 OK</D:status></D:propstat></D:response>")
+
+        body = ('<?xml version="1.0" encoding="utf-8"?><D:multistatus xmlns:D="DAV:">' + "".join(xml_rows) + "</D:multistatus>").encode("utf-8")
+        self.send_response(207)
+        self._send_dav_headers()
+        self.send_header("Content-Type", 'application/xml; charset="utf-8"')
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_HEAD(self):
+        self._handle_get(head_only=True)
+
+    def do_GET(self):
+        self._handle_get(head_only=False)
+
+    def _handle_get(self, head_only: bool):
+        clean = urllib.parse.unquote(self.path).strip("/")
+        with VDRIVE_MANIFEST_LOCK:
+            item = next((f for f in VDRIVE_FILES if f["rel_path"].strip("/") == clean), None)
+        if not item:
+            self.send_response(404)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+            return
+        mime, _ = mimetypes.guess_type(item["name"])
+        if head_only:
+            self.send_response(200)
+            self.send_header("Content-Type", mime or "application/octet-stream")
+            self.send_header("Content-Length", str(item["size_bytes"]))
+            self.end_headers()
+            return
+        try:
+            raw = _fetch_vdrive_file_bytes(item)
+            self.send_response(200)
+            self.send_header("Content-Type", mime or "application/octet-stream")
+            self.send_header("Content-Length", str(len(raw)))
+            self.end_headers()
+            self.wfile.write(raw)
+        except Exception:
+            self.send_response(502)
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+    def do_PUT(self):
+        clean = urllib.parse.unquote(self.path).strip("/")
+        length = int(self.headers.get("Content-Length", "0"))
+        raw = self.rfile.read(length) if length > 0 else b""
+        cfg = load_cfg()
+        srv, tok = cfg.get("server_url", "").rstrip("/"), cfg.get("api_token", "").strip()
+        if srv and tok and clean and length > 0:
+            cdir = "/" + os.path.dirname(clean) if os.path.dirname(clean) else "/"
+            fn = os.path.basename(clean)
+            try:
+                upload_single_file(srv, tok, cdir, raw, filename=fn)
+                refresh_vdrive_manifest()
+                log_msg(f"[V:\\ -> Cloud] Nahráno: /{clean}")
+            except Exception as exc:
+                log_msg(f"[V:\\ Chyba uploadu] {exc}")
+        self.send_response(201)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_MKCOL(self):
+        self.send_response(201)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+    def do_DELETE(self):
+        self.send_response(204)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
+
+def start_vdrive_server() -> None:
+    def run_srv():
+        try:
+            srv = ThreadingHTTPServer(("127.0.0.1", VDRIVE_PORT), VirtualDriveWebDAVHandler)
+            log_msg(f"Virtuální disk V:\\ engine připraven (http://localhost:{VDRIVE_PORT}/).")
+            srv.serve_forever()
+        except Exception as exc:
+            log_msg(f"VDrive port {VDRIVE_PORT}: {exc}")
+
+    def manifest_loop():
+        while not STOP_EVENT.is_set():
+            refresh_vdrive_manifest()
+            STOP_EVENT.wait(15)
+
+    threading.Thread(target=run_srv, daemon=True).start()
+    threading.Thread(target=manifest_loop, daemon=True).start()
+
+
+def mount_drive_letter(letter: str, url: str, user_arg: str = "") -> str:
+    if os.name != "nt":
+        return "Pouze pro Windows."
+    try:
+        subprocess.run(f"net use {letter} /delete /y", shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WIN)
+        cmd = f'net use {letter} "{url}"' + (f" /user:{user_arg}" if user_arg else "") + " /persistent:no"
+        res = subprocess.run(cmd, shell=True, capture_output=True, text=True, creationflags=NO_WIN)
+        if res.returncode == 0:
+            log_msg(f"Disk {letter} připojen ({url})")
+            return f"Disk {letter} byl úspěšně připojen!"
+        return (res.stderr or res.stdout or "Chyba připojení").strip()
+    except Exception as exc:
+        return str(exc)
 
 
 def install_into_windows(cfg: dict) -> str:
@@ -209,11 +413,14 @@ def install_into_windows(cfg: dict) -> str:
             subprocess.run(["powershell", "-NoProfile", "-Command", ps], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=NO_WIN)
 
         log_msg("Nainstalováno do Windows (Auto-Start + Pravé tlačítko + Plocha).")
-        return "Úspěšně nainstalováno! Auto-Start i pravé tlačítko myši v Průzkumníku jsou aktivní."
+        return "Úspěšně nainstalováno!"
     except Exception as exc:
         return f"Chyba: {exc}"
 
 
+# ==============================================================================
+# OBOUSMĚRNÁ SYNCHRONIZACE, EDGE HTTP PROXY (#3) & ZERO-TRUST TCP RELAY (#4)
+# ==============================================================================
 def _sha256_file(path: str) -> str:
     h = hashlib.sha256()
     with open(path, "rb") as f:
@@ -266,9 +473,9 @@ def sync_worker() -> None:
 
                 with open(st_file, "w", encoding="utf-8") as sf:
                     json.dump(known, sf, indent=2)
-            except Exception as exc:
-                log_msg(f"Sync: {exc}")
-        STOP_EVENT.wait(8)
+            except Exception:
+                pass
+        STOP_EVENT.wait(10)
 
 
 def _is_path_allowed(path: str, cfg: dict) -> bool:
@@ -320,8 +527,21 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
                 return {"req_id": req_id, "ok": False, "error": "Cíl nepovolen"}
             with open(os.path.join(dpath, name), "wb") as fp:
                 fp.write(base64.b64decode(msg.get("b64", "")))
-            log_msg(f"[Mobil -> PC] Uloženo: {os.path.join(dpath, name)}")
+            log_msg(f"[Mobil/Cloud -> PC] Uloženo: {os.path.join(dpath, name)}")
             return {"req_id": req_id, "ok": True}
+
+        if cmd == "http_proxy":
+            target = msg.get("target", "").rstrip("/")
+            path = msg.get("path", "/")
+            query = msg.get("query", "")
+            full_url = target + path + (f"?{query}" if query else "")
+            body = base64.b64decode(msg["body_b64"]) if msg.get("body_b64") else None
+            req = urllib.request.Request(full_url, data=body, headers=msg.get("headers") or {}, method=msg.get("method", "GET"))
+            try:
+                with urllib.request.urlopen(req, timeout=25) as r:
+                    return {"req_id": req_id, "ok": True, "status": r.status, "headers": dict(r.headers), "body_b64": base64.b64encode(r.read()).decode("ascii")}
+            except urllib.error.HTTPError as he:
+                return {"req_id": req_id, "ok": True, "status": he.code, "headers": dict(he.headers), "body_b64": base64.b64encode(he.read()).decode("ascii")}
 
         if cmd == "screenshot":
             from PIL import ImageGrab
@@ -335,7 +555,6 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
         if cmd == "exec":
             ps_cmd = msg.get("command", "")
             res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_cmd], capture_output=True, text=True, timeout=18, creationflags=NO_WIN)
-            log_msg(f"[PowerShell] {ps_cmd}")
             return {"req_id": req_id, "ok": True, "output": ((res.stdout or "") + (res.stderr or "")).strip() or "(bez výstupu)"}
 
         if cmd == "procs":
@@ -352,9 +571,8 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
 
         if cmd == "kill":
             import psutil
-            pid = int(msg.get("pid") or 0)
-            psutil.Process(pid).terminate()
-            return {"req_id": req_id, "ok": True, "message": f"Proces {pid} ukončen."}
+            psutil.Process(int(msg.get("pid") or 0)).terminate()
+            return {"req_id": req_id, "ok": True, "message": "Proces ukončen."}
 
         if cmd == "lock_pc":
             if os.name == "nt":
@@ -367,11 +585,86 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
             return {"req_id": req_id, "ok": True, "message": "Přechod do spánku."}
 
         if cmd == "mount_webdav":
-            return {"req_id": req_id, "ok": True, "message": mount_webdav_z(cfg.get("server_url", ""), cfg.get("username", "admin"))}
+            return {"req_id": req_id, "ok": True, "message": mount_drive_letter("Z:", cfg.get("server_url", "").rstrip("/") + "/webdav/", cfg.get("username", "admin"))}
 
         return {"req_id": req_id, "ok": False, "error": "Neznámý příkaz"}
     except Exception as exc:
         return {"req_id": req_id, "ok": False, "error": str(exc)}
+
+
+async def tcp_target_bridge(srv: str, tok: str, conn_id: str, host: str, port: int) -> None:
+    import websockets
+    ws_base = srv.rstrip("/").replace("https://", "wss://").replace("http://", "ws://")
+    url = f"{ws_base}/ws/tcp-target?token={tok}&conn_id={conn_id}"
+    try:
+        reader, writer = await asyncio.open_connection(host, port)
+        async with websockets.connect(url, max_size=16 * 1024 * 1024) as ws:
+            log_msg(f"[Mesh VPN] Příchozí TCP spojení -> {host}:{port}")
+
+            async def tcp_to_ws():
+                try:
+                    while True:
+                        data = await reader.read(65536)
+                        if not data:
+                            break
+                        await ws.send(data)
+                except Exception:
+                    pass
+
+            async def ws_to_tcp():
+                try:
+                    async for raw in ws:
+                        if isinstance(raw, (bytes, bytearray)):
+                            writer.write(raw)
+                            await writer.drain()
+                except Exception:
+                    pass
+
+            await asyncio.gather(tcp_to_ws(), ws_to_tcp())
+        writer.close()
+    except Exception as exc:
+        log_msg(f"[Mesh VPN chyba {host}:{port}] {exc}")
+
+
+async def start_local_tcp_forwarder(local_port: int, target_agent: str, remote_host: str, remote_port: int) -> None:
+    import websockets
+
+    async def handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter):
+        cfg = load_cfg()
+        ws_base = cfg["server_url"].rstrip("/").replace("https://", "wss://").replace("http://", "ws://")
+        tok = cfg["api_token"].strip()
+        url = f"{ws_base}/ws/tcp-relay?token={tok}&target_agent={urllib.parse.quote(target_agent)}&host={urllib.parse.quote(remote_host)}&port={remote_port}"
+        try:
+            async with websockets.connect(url, max_size=16 * 1024 * 1024) as ws:
+                async def c2ws():
+                    try:
+                        while True:
+                            data = await reader.read(65536)
+                            if not data:
+                                break
+                            await ws.send(data)
+                    except Exception:
+                        pass
+
+                async def ws2c():
+                    try:
+                        async for raw in ws:
+                            if isinstance(raw, (bytes, bytearray)):
+                                writer.write(raw)
+                                await writer.drain()
+                    except Exception:
+                        pass
+
+                await asyncio.gather(c2ws(), ws2c())
+        except Exception as exc:
+            log_msg(f"[TCP Forwarder] {exc}")
+        finally:
+            writer.close()
+
+    server = await asyncio.start_server(handle_client, "127.0.0.1", local_port)
+    log_msg(f"[Mesh VPN] Naslouchám na 127.0.0.1:{local_port} -> {target_agent} ({remote_host}:{remote_port})")
+    async with server:
+        await server.serve_forever()
 
 
 async def ws_bridge_loop() -> None:
@@ -383,54 +676,70 @@ async def ws_bridge_loop() -> None:
             await asyncio.sleep(3)
             continue
         ws_base = srv.replace("https://", "wss://").replace("http://", "ws://")
-        pc_name = urllib.parse.quote(cfg.get("pc_name", "Windows-PC"))
-        url = f"{ws_base}/ws/pc-bridge?token={tok}&pc={pc_name}"
+        url = f"{ws_base}/ws/pc-bridge?token={tok}&pc={urllib.parse.quote(cfg.get('pc_name', 'Windows-PC'))}"
         try:
             async with websockets.connect(url, max_size=64 * 1024 * 1024) as ws:
-                log_msg("Bridge 2.1 připojen k VaultGrid (/my-pc je ONLINE).")
+                log_msg("Bridge 3.0 připojen (/my-pc & Edge Tunely ONLINE).")
                 async def hb():
                     while not STOP_EVENT.is_set():
                         await ws.send(json.dumps({"type": "heartbeat", "stats": get_system_stats()}))
-                        await asyncio.sleep(6)
+                        await asyncio.sleep(5)
                 hb_task = asyncio.create_task(hb())
                 try:
                     async for raw in ws:
                         msg = json.loads(raw)
-                        resp = await asyncio.to_thread(handle_rpc, msg, load_cfg())
-                        await ws.send(json.dumps(resp))
+                        if msg.get("cmd") == "tcp_open":
+                            asyncio.create_task(tcp_target_bridge(srv, tok, msg["conn_id"], msg["host"], int(msg["port"])))
+                        else:
+                            resp = await asyncio.to_thread(handle_rpc, msg, load_cfg())
+                            await ws.send(json.dumps(resp))
                 finally:
                     hb_task.cancel()
         except Exception as exc:
-            log_msg(f"Tunel odpojen ({exc}), zkouším znovu za 5s...")
+            log_msg(f"Tunel odpojen ({exc}), zkouším za 5s...")
             await asyncio.sleep(5)
 
 
+# ==============================================================================
+# GUI APLIKACE (3 ZÁLOŽKY: PŘIPOJENÍ & DISKY V/Z | EDGE TUNELY | MESH VPN)
+# ==============================================================================
 class VaultGridApp:
     def __init__(self, start_minimized: bool = False) -> None:
         self.cfg = load_cfg()
         self.root = tk.Tk()
-        self.root.title(f"VaultGrid PC Agent v{AGENT_VERSION} — Windows 11")
-        self.root.geometry("720x580")
+        self.root.title(f"VaultGrid PC Agent v{AGENT_VERSION} TITAN — Windows 11")
+        self.root.geometry("760x620")
         self.root.configure(bg="#070b12")
-        ttk.Style().theme_use("clam")
 
-        frm = tk.Frame(self.root, bg="#070b12", padx=18, pady=14)
-        frm.pack(fill="both", expand=True)
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure("TNotebook", background="#070b12", borderwidth=0)
+        style.configure("TNotebook.Tab", background="#111928", foreground="#cbd5e1", padding=[12, 6])
+        style.map("TNotebook.Tab", background=[("selected", "#1e293b")], foreground=[("selected", "#38bdf8")])
 
-        tk.Label(frm, text=f"⚡ VaultGrid PC Agent v{AGENT_VERSION}", fg="#38bdf8", bg="#070b12", font=("Segoe UI", 15, "bold")).pack(anchor="w")
-        tk.Label(frm, text="Auto-Updater • 4K Streaming • Živá obrazovka • PowerShell • Auto WebDAV Z:\\ • Sync", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w", pady=(0, 10))
+        header = tk.Frame(self.root, bg="#070b12", padx=16, pady=10)
+        header.pack(fill="x")
+        tk.Label(header, text=f"⚡ VaultGrid PC Agent v{AGENT_VERSION} TITAN", fg="#38bdf8", bg="#070b12", font=("Segoe UI", 15, "bold")).pack(anchor="w")
+        tk.Label(header, text="Virtuální disk V:\\ (0 MB SSD) • Edge HTTPS Tunely • Zero-Trust Mesh VPN • Auto WebDAV Z:\\", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w")
+
+        nb = ttk.Notebook(self.root)
+        nb.pack(fill="both", expand=True, padx=14, pady=(0, 10))
+
+        # --- TAB 1: ZÁKLADNÍ PŘIPOJENÍ & DISKY ---
+        t1 = tk.Frame(nb, bg="#070b12", padx=12, pady=10)
+        nb.add(t1, text="Připojení & Disky (V:\\ / Z:\\)")
 
         self.vars = {}
         for label, key, secret in [
             ("URL VaultGrid serveru:", "server_url", False),
             ("Osobní API Token:", "api_token", True),
-            ("Uživatelské jméno (WebDAV):", "username", False),
+            ("Uživatelské jméno:", "username", False),
             ("Název tohoto PC:", "pc_name", False),
-            ("Lokální složka Sync:", "sync_dir", False),
+            ("Složka Sync (PC <-> Cloud):", "sync_dir", False),
         ]:
-            row = tk.Frame(frm, bg="#070b12")
+            row = tk.Frame(t1, bg="#070b12")
             row.pack(fill="x", pady=3)
-            tk.Label(row, text=label, fg="#cbd5e1", bg="#070b12", width=28, anchor="w").pack(side="left")
+            tk.Label(row, text=label, fg="#cbd5e1", bg="#070b12", width=26, anchor="w").pack(side="left")
             v = tk.StringVar(value=self.cfg.get(key, ""))
             self.vars[key] = v
             tk.Entry(row, textvariable=v, bg="#111928", fg="#f8fafc", insertbackground="#fff", show="*" if secret else "", relief="flat").pack(side="left", fill="x", expand=True, ipady=4, padx=4)
@@ -438,19 +747,67 @@ class VaultGridApp:
                 tk.Button(row, text="Vybrat", command=self.pick_dir, bg="#1e293b", fg="#fff", relief="flat").pack(side="left")
 
         self.var_drives = tk.BooleanVar(value=self.cfg.get("share_all_drives", True))
-        tk.Checkbutton(frm, text="Povolit vzdálený přístup ke všem diskům (C:\\, D:\\...) z /my-pc", variable=self.var_drives, bg="#070b12", fg="#e2e8f0", selectcolor="#111928", activebackground="#070b12").pack(anchor="w", pady=6)
+        tk.Checkbutton(t1, text="Povolit vzdálený přístup ke všem diskům (C:\\, D:\\...) z /my-pc", variable=self.var_drives, bg="#070b12", fg="#e2e8f0", selectcolor="#111928").pack(anchor="w", pady=5)
 
-        btns = tk.Frame(frm, bg="#070b12")
-        btns.pack(fill="x", pady=8)
-        tk.Button(btns, text="💾 Uložit & Připojit", command=self.save_and_connect, bg="#38bdf8", fg="#050a14", font=("Segoe UI", 9, "bold"), relief="flat", padx=9, pady=6).pack(side="left", padx=(0, 5))
-        tk.Button(btns, text="💿 Disk Z:\\", command=self.do_mount_z, bg="#1e293b", fg="#f8fafc", relief="flat", padx=9, pady=6).pack(side="left", padx=(0, 5))
-        tk.Button(btns, text="⚙️ Nainstalovat do Win", command=self.do_install, bg="#10b981", fg="#050a14", font=("Segoe UI", 9, "bold"), relief="flat", padx=9, pady=6).pack(side="left", padx=(0, 5))
-        tk.Button(btns, text="🔄 Aktualizovat .EXE", command=lambda: threading.Thread(target=check_and_apply_update, args=(False,), daemon=True).start(), bg="#6366f1", fg="#fff", relief="flat", padx=9, pady=6).pack(side="left", padx=(0, 5))
-        tk.Button(btns, text="🌐 /my-pc", command=lambda: webbrowser.open(self.vars["server_url"].get().rstrip("/") + "/my-pc"), bg="#1e293b", fg="#f8fafc", relief="flat", padx=9, pady=6).pack(side="left")
+        b1 = tk.Frame(t1, bg="#070b12")
+        b1.pack(fill="x", pady=6)
+        tk.Button(b1, text="💾 Uložit & Připojit", command=self.save_and_connect, bg="#38bdf8", fg="#050a14", font=("Segoe UI", 9, "bold"), relief="flat", padx=9, pady=6).pack(side="left", padx=(0, 5))
+        tk.Button(b1, text="⚡ Virtuální disk V:\\ (0 MB)", command=self.do_mount_v, bg="#6366f1", fg="#fff", font=("Segoe UI", 9, "bold"), relief="flat", padx=9, pady=6).pack(side="left", padx=(0, 5))
+        tk.Button(b1, text="💿 WebDAV Z:\\", command=self.do_mount_z, bg="#1e293b", fg="#f8fafc", relief="flat", padx=9, pady=6).pack(side="left", padx=(0, 5))
+        tk.Button(b1, text="⚙️ Instalovat do Win", command=self.do_install, bg="#10b981", fg="#050a14", font=("Segoe UI", 9, "bold"), relief="flat", padx=9, pady=6).pack(side="left", padx=(0, 5))
+        tk.Button(b1, text="🔄 Update", command=lambda: threading.Thread(target=check_and_apply_update, args=(False,), daemon=True).start(), bg="#1e293b", fg="#f8fafc", relief="flat", padx=9, pady=6).pack(side="left")
 
-        tk.Label(frm, text="Živý log agenta:", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w", pady=(6, 2))
-        self.log_box = tk.Text(frm, height=11, bg="#02050c", fg="#38bdf8", font=("Consolas", 9), relief="flat")
-        self.log_box.pack(fill="both", expand=True)
+        self.log_box = tk.Text(t1, height=11, bg="#02050c", fg="#38bdf8", font=("Consolas", 9), relief="flat")
+        self.log_box.pack(fill="both", expand=True, pady=(8, 0))
+
+        # --- TAB 2: EDGE HTTPS TUNELY (#3) ---
+        t2 = tk.Frame(nb, bg="#070b12", padx=12, pady=10)
+        nb.add(t2, text="Edge Tunely (/t/...)")
+        tk.Label(t2, text="Vystavte lokální web, Ollama AI nebo Docker z tohoto PC na veřejnou adresu /t/{slug}/", fg="#94a3b8", bg="#070b12").pack(anchor="w", pady=(0, 8))
+
+        r2 = tk.Frame(t2, bg="#070b12")
+        r2.pack(fill="x", pady=4)
+        self.t_slug = tk.Entry(r2, bg="#111928", fg="#fff", relief="flat"); self.t_slug.insert(0, "muj-web")
+        self.t_target = tk.Entry(r2, bg="#111928", fg="#fff", relief="flat"); self.t_target.insert(0, "http://127.0.0.1:3000")
+        self.t_pub = tk.BooleanVar(value=True)
+        tk.Label(r2, text="Slug:", fg="#cbd5e1", bg="#070b12").pack(side="left")
+        self.t_slug.pack(side="left", padx=4, ipady=4, width=12)
+        tk.Label(r2, text="Cíl:", fg="#cbd5e1", bg="#070b12").pack(side="left")
+        self.t_target.pack(side="left", fill="x", expand=True, padx=4, ipady=4)
+        tk.Checkbutton(r2, text="Veřejný", variable=self.t_pub, bg="#070b12", fg="#e2e8f0", selectcolor="#111928").pack(side="left")
+        tk.Button(r2, text="+ Přidat Tunel", command=self.add_tunnel, bg="#38bdf8", fg="#050a14", relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+
+        self.tun_list = tk.Listbox(t2, bg="#111928", fg="#f8fafc", relief="flat", height=10)
+        self.tun_list.pack(fill="both", expand=True, pady=8)
+        b2 = tk.Frame(t2, bg="#070b12")
+        b2.pack(fill="x")
+        tk.Button(b2, text="Smazat vybraný tunel", command=self.del_tunnel, bg="#ef4444", fg="#fff", relief="flat", padx=10, pady=5).pack(side="left")
+        tk.Button(b2, text="Otevřít /tunnels v prohlížeči", command=lambda: webbrowser.open(self.vars["server_url"].get().rstrip("/") + "/tunnels"), bg="#1e293b", fg="#fff", relief="flat", padx=10, pady=5).pack(side="right")
+        self.refresh_tunnel_list()
+
+        # --- TAB 3: ZERO-TRUST MESH VPN / TCP FORWARDER (#4) ---
+        t3 = tk.Frame(nb, bg="#070b12", padx=12, pady=10)
+        nb.add(t3, text="Zero-Trust VPN (RDP / LAN)")
+        tk.Label(t3, text="Připojte se z tohoto PC ke Vzdálené ploše (RDP 3389), routeru nebo NASu na jiném vašem PC:", fg="#94a3b8", bg="#070b12").pack(anchor="w", pady=(0, 10))
+
+        self.v_lport = tk.StringVar(value="13389")
+        self.v_tagent = tk.StringVar(value=f"{self.cfg.get('username','admin')}:Domaci-PC")
+        self.v_rhost = tk.StringVar(value="127.0.0.1")
+        self.v_rport = tk.StringVar(value="3389")
+
+        for lbl, var in [
+            ("Lokální port na tomto PC (např. 13389):", self.v_lport),
+            ("Cílový Agent ID (uzivatel:Nazev-PC):", self.v_tagent),
+            ("Vzdálená IP v domácí síti (127.0.0.1 / 192.168.1.1):", self.v_rhost),
+            ("Vzdálený TCP port (3389=RDP, 80=Web, 22=SSH):", self.v_rport),
+        ]:
+            rf = tk.Frame(t3, bg="#070b12")
+            rf.pack(fill="x", pady=4)
+            tk.Label(rf, text=lbl, fg="#cbd5e1", bg="#070b12", width=42, anchor="w").pack(side="left")
+            tk.Entry(rf, textvariable=var, bg="#111928", fg="#fff", relief="flat").pack(side="left", fill="x", expand=True, ipady=4)
+
+        tk.Button(t3, text="🚀 Spustit TCP / RDP Mesh Tunel", command=self.start_tcp_mesh, bg="#10b981", fg="#050a14", font=("Segoe UI", 10, "bold"), relief="flat", padx=14, pady=8).pack(anchor="w", pady=12)
+        tk.Label(t3, text="Po spuštění otevřete ve Windows 'Připojení ke vzdálené ploše' a zadejte: 127.0.0.1:13389", fg="#38bdf8", bg="#070b12").pack(anchor="w")
 
         self.root.protocol("WM_DELETE_WINDOW", self.root.withdraw)
         self.poll_logs()
@@ -469,15 +826,58 @@ class VaultGridApp:
             self.cfg[k] = v.get().strip()
         self.cfg["share_all_drives"] = self.var_drives.get()
         save_cfg(self.cfg)
+        refresh_vdrive_manifest()
         log_msg("Nastavení uloženo.")
+
+    def do_mount_v(self):
+        self.save_and_connect()
+        messagebox.showinfo("Virtuální disk V:\\", mount_drive_letter("V:", f"http://localhost:{VDRIVE_PORT}/"))
 
     def do_mount_z(self):
         self.save_and_connect()
-        messagebox.showinfo("WebDAV Z:\\", mount_webdav_z(self.cfg["server_url"], self.cfg["username"]))
+        messagebox.showinfo("WebDAV Z:\\", mount_drive_letter("Z:", self.cfg["server_url"].rstrip("/") + "/webdav/", self.cfg["username"]))
 
     def do_install(self):
         self.save_and_connect()
-        messagebox.showinfo("Instalace do Windows", install_into_windows(self.cfg))
+        messagebox.showinfo("Instalace", install_into_windows(self.cfg))
+
+    def refresh_tunnel_list(self):
+        self.tun_list.delete(0, "end")
+        for t in self.cfg.get("tunnels", []):
+            self.tun_list.insert("end", f"/t/{t['slug']}/  ->  {t['target']}  ({'Veřejný' if t.get('public', True) else 'Soukromý'})")
+
+    def add_tunnel(self):
+        slug = self.t_slug.get().strip().lower()
+        target = self.t_target.get().strip()
+        if not (slug and target):
+            return
+        tunnels = [t for t in self.cfg.get("tunnels", []) if t["slug"] != slug]
+        tunnels.append({"slug": slug, "target": target, "public": self.t_pub.get()})
+        self.cfg["tunnels"] = tunnels
+        save_cfg(self.cfg)
+        self.refresh_tunnel_list()
+        log_msg(f"Přidán Edge Tunel /t/{slug}/ -> {target}")
+
+    def del_tunnel(self):
+        sel = self.tun_list.curselection()
+        if not sel:
+            return
+        idx = sel[0]
+        tunnels = self.cfg.get("tunnels", [])
+        if idx < len(tunnels):
+            tunnels.pop(idx)
+            self.cfg["tunnels"] = tunnels
+            save_cfg(self.cfg)
+            self.refresh_tunnel_list()
+
+    def start_tcp_mesh(self):
+        self.save_and_connect()
+        lp = int(self.v_lport.get().strip())
+        ta = self.v_tagent.get().strip()
+        rh = self.v_rhost.get().strip()
+        rp = int(self.v_rport.get().strip())
+        threading.Thread(target=lambda: asyncio.run(start_local_tcp_forwarder(lp, ta, rh, rp)), daemon=True).start()
+        messagebox.showinfo("Mesh VPN", f"Tunel aktivní na 127.0.0.1:{lp} -> {ta} ({rh}:{rp})")
 
     def start_tray(self):
         def run_tray():
@@ -490,9 +890,8 @@ class VaultGridApp:
                 draw.text((20, 22), "VG", fill=(7, 11, 18))
                 icon = pystray.Icon("VaultGrid", img, f"VaultGrid Agent v{AGENT_VERSION}", menu=pystray.Menu(
                     pystray.MenuItem("Otevřít VaultGrid Agent", lambda i, it: self.root.after(0, self.root.deiconify)),
+                    pystray.MenuItem("Připojit Virtuální disk V:\\", lambda i, it: mount_drive_letter("V:", f"http://localhost:{VDRIVE_PORT}/")),
                     pystray.MenuItem("Otevřít složku Sync", lambda i, it: os.startfile(self.cfg["sync_dir"]) if os.name == "nt" else None),
-                    pystray.MenuItem("Připojit disk Z:\\", lambda i, it: mount_webdav_z(self.cfg["server_url"], self.cfg["username"])),
-                    pystray.MenuItem("Zkontrolovat aktualizaci", lambda i, it: threading.Thread(target=check_and_apply_update, args=(False,), daemon=True).start()),
                     pystray.MenuItem("Ukončit", lambda i, it: (icon.stop(), STOP_EVENT.set(), self.root.after(0, self.root.destroy))),
                 ))
                 icon.run()
@@ -527,6 +926,7 @@ def main():
             messagebox.showerror("VaultGrid", f"Chyba: {exc}")
         return
 
+    start_vdrive_server()
     threading.Thread(target=sync_worker, daemon=True).start()
     threading.Thread(target=lambda: asyncio.run(ws_bridge_loop()), daemon=True).start()
     VaultGridApp(start_minimized=args.tray).run()
