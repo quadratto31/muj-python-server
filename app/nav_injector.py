@@ -101,6 +101,8 @@ document.addEventListener('DOMContentLoaded', function() {
         { type: 'link', href: '/desktop', label: '✨ Otevřít OS Desktop' },
         { type: 'link', href: '/pocket', label: '📱 Pocket Režim' },
         { type: 'link', href: '/guides', label: '📖 Návody & Start' }
+        ("📱 Android .APK", "/api/agent/download-apk", "btn btn-sm btn-ok", ""),
+        ("📦 App Store", "/apps", "btn btn-sm", ""),
       ]
     },
     {
