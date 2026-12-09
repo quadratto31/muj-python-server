@@ -149,6 +149,7 @@ VR_REMOTE_HTML = r"""<!DOCTYPE html>
         <strong style="font-size:15px;">🌌 VR Prostředí (Pozadí) & Akcelerace</strong>
         <label>Vyberte 3D svět kolem vás:</label>
         <select id="cfg-env" onchange="setCfg('env', this.value)" style="margin-bottom:10px;">
+          <option value="passthrough">📷 Mixed Reality (Živá Kamera)</option>
           <option value="space">🛸 Orbitální Vesmírná Stanice (Hvězdy + Planeta)</option>
           <option value="cyber">🌃 Kybernetická Neonová Aréna</option>
           <option value="cinema">🎥 Tmavý IMAX Kinosál</option>
