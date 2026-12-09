@@ -1,0 +1,184 @@
+name: Build VaultGrid Android APK (Phone & TV)
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'mobile_app/**'
+      - '.github/workflows/build-android-apk.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+
+      - name: Generate Native Android Project
+        run: |
+          python3 - << 'EOF'
+          import os
+
+          os.makedirs("android_build/app/src/main/java/cloud/vaultgrid/app", exist_ok=True)
+          os.makedirs("android_build/app/src/main/res/values", exist_ok=True)
+
+          # 1. AndroidManifest.xml (Podpora pro telefon, tablet, Android TV i Fire TV Stick)
+          manifest = '''<?xml version="1.0" encoding="utf-8"?>
+          <manifest xmlns:android="http://schemas.android.com/apk/res/android"
+              package="cloud.vaultgrid.app">
+
+              <uses-permission android:name="android.permission.INTERNET" />
+              <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+              <uses-permission android:name="android.permission.CAMERA" />
+              <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" />
+              <uses-permission android:name="android.permission.WAKE_LOCK" />
+
+              <!-- TV & Fire Stick kompatibilita -->
+              <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+              <uses-feature android:name="android.software.leanback" android:required="false" />
+
+              <application
+                  android:allowBackup="true"
+                  android:icon="@android:drawable/sym_def_app_icon"
+                  android:label="VaultGrid OS"
+                  android:theme="@android:style/Theme.NoTitleBar.Fullscreen"
+                  android:usesCleartextTraffic="true">
+                  <activity
+                      android:name=".MainActivity"
+                      android:configChanges="orientation|screenSize|keyboardHidden"
+                      android:exported="true">
+                      <intent-filter>
+                          <action android:name="android.intent.action.MAIN" />
+                          <category android:name="android.intent.category.LAUNCHER" />
+                          <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
+                      </intent-filter>
+                  </activity>
+              </application>
+          </manifest>'''
+
+          # 2. MainActivity.java (Hardware akcelerovaný WebView s podporou WebRTC, full-screen a TV ovladače)
+          activity = '''package cloud.vaultgrid.app;
+
+          import android.app.Activity;
+          import android.os.Bundle;
+          import android.view.KeyEvent;
+          import android.view.View;
+          import android.view.WindowManager;
+          import android.webkit.PermissionRequest;
+          import android.webkit.WebChromeClient;
+          import android.webkit.WebSettings;
+          import android.webkit.WebView;
+          import android.webkit.WebViewClient;
+
+          public class MainActivity extends Activity {
+              private WebView webView;
+              private static final String DEFAULT_URL = "https://vault-grid.onrender.com/tv";
+
+              @Override
+              protected void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                  
+                  webView = new WebView(this);
+                  setContentView(webView);
+
+                  WebSettings ws = webView.getSettings();
+                  ws.setJavaScriptEnabled(true);
+                  ws.setDomStorageEnabled(true);
+                  ws.setDatabaseEnabled(true);
+                  ws.setMediaPlaybackRequiresUserGesture(false);
+                  ws.setAllowFileAccess(true);
+                  ws.setUserAgentString(ws.getUserAgentString() + " VaultGrid-OmniApp/3.2");
+
+                  webView.setWebViewClient(new WebViewClient());
+                  webView.setWebChromeClient(new WebChromeClient() {
+                      @Override
+                      public void onPermissionRequest(final PermissionRequest request) {
+                          request.grant(request.getResources());
+                      }
+                  });
+
+                  webView.loadUrl(DEFAULT_URL);
+              }
+
+              @Override
+              public boolean onKeyDown(int keyCode, KeyEvent event) {
+                  if (keyCode == KeyEvent.KEYCODE_BACK && webView.canGoBack()) {
+                      webView.goBack();
+                      return true;
+                  }
+                  return super.onKeyDown(keyCode, event);
+              }
+          }'''
+
+          # 3. Gradle konfigurace
+          root_gradle = '''buildscript {
+              repositories { google(); mavenCentral() }
+              dependencies { classpath 'com.android.tools.build:gradle:8.1.2' }
+          }
+          allprojects { repositories { google(); mavenCentral() } }'''
+
+          app_gradle = '''plugins { id 'com.android.application' }
+          android {
+              namespace 'cloud.vaultgrid.app'
+              compileSdk 34
+              defaultConfig {
+                  applicationId "cloud.vaultgrid.app"
+                  minSdk 21
+                  targetSdk 34
+                  versionCode 32
+                  versionName "3.2.0"
+              }
+              buildTypes {
+                  release {
+                      minifyEnabled false
+                  }
+              }
+          }'''
+
+          settings_gradle = "include ':app'"
+
+          with open("android_build/app/src/main/AndroidManifest.xml", "w") as f: f.write(manifest)
+          with open("android_build/app/src/main/java/cloud/vaultgrid/app/MainActivity.java", "w") as f: f.write(activity)
+          with open("android_build/build.gradle", "w") as f: f.write(root_gradle)
+          with open("android_build/app/build.gradle", "w") as f: f.write(app_gradle)
+          with open("android_build/settings.gradle", "w") as f: f.write(settings_gradle)
+          EOF
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v3
+
+      - name: Build APK with Gradle Wrapper
+        run: |
+          cd android_build
+          gradle wrapper
+          ./gradlew assembleDebug
+
+      - name: Organize APK Files
+        run: |
+          mkdir -p dist
+          cp android_build/app/build/outputs/apk/debug/app-debug.apk dist/VaultGrid-Omni-TV-Mobile.apk
+
+      - name: Upload APK Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VaultGrid-Android-APK
+          path: dist/VaultGrid-Omni-TV-Mobile.apk
+
+      - name: Publish Release to GitHub
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: agent-latest
+          name: VaultGrid Omni Suite (Windows EXE & Android APK)
+          files: |
+            dist/VaultGrid-Omni-TV-Mobile.apk
