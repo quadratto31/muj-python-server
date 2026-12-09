@@ -92,6 +92,8 @@ document.addEventListener('DOMContentLoaded', function() {
       <a class="btn btn-sm" href="/astra" title="AI Kamera Učitel & Kartičky">🧠 Astra AI</a>
       <a class="btn btn-sm" href="/genie" title="Generátor prezentací">🎨 Prezentace</a>
       <a class="btn btn-sm" href="/tv" title="Smart TV Kino">📺 TV</a>
+      <a class="btn btn-sm btn-primary" href="/vr" title="Horizon VR OS Ultra">🥽 VR OS</a>
+      <a class="btn btn-sm" href="/vr-remote" title="Ovládání VR z mobilu">🎛️ VR Ovladač</a>
   }
 
   // 2. ZREDUKUJE 26 POLOŽEK LEVÉHO MENU NA 6 PŘEHLEDNÝCH HUBŮ
