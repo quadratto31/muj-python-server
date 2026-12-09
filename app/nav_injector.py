@@ -89,7 +89,9 @@ document.addEventListener('DOMContentLoaded', function() {
       <a class="btn btn-sm" href="https://vaultgrid-pocket.onrender.com" target="_blank" title="Mobilní PWA aplikace">📱 Pocket App</a>
       <a class="btn btn-sm" href="/my-pc" title="TeamViewer a disky PC">🖥️ Moje PC</a>
       <a class="btn btn-sm btn-ok" href="/api/agent/download-exe" title="Windows 11 Agent & Disk V:\\">⬇️ .EXE</a>
-    `);
+      <a class="btn btn-sm" href="/astra" title="AI Kamera Učitel & Kartičky">🧠 Astra AI</a>
+      <a class="btn btn-sm" href="/genie" title="Generátor prezentací">🎨 Prezentace</a>
+      <a class="btn btn-sm" href="/tv" title="Smart TV Kino">📺 TV</a>
   }
 
   // 2. ZREDUKUJE 26 POLOŽEK LEVÉHO MENU NA 6 PŘEHLEDNÝCH HUBŮ
@@ -101,8 +103,6 @@ document.addEventListener('DOMContentLoaded', function() {
         { type: 'link', href: '/desktop', label: '✨ Otevřít OS Desktop' },
         { type: 'link', href: '/pocket', label: '📱 Pocket Režim' },
         { type: 'link', href: '/guides', label: '📖 Návody & Start' }
-        ("📱 Android .APK", "/api/agent/download-apk", "btn btn-sm btn-ok", ""),
-        ("📦 App Store", "/apps", "btn btn-sm", ""),
       ]
     },
     {
