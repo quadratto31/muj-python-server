@@ -66,6 +66,14 @@ def register_desktop_agent(app, ctx: Dict[str, Any]) -> None:
         if repo_url.endswith(".git"):
             repo_url = repo_url[:-4]
         return RedirectResponse(url=f"{repo_url}/releases/download/agent-latest/VaultGrid-Setup.exe", status_code=302)
+        @router.get("/api/agent/download-apk")
+    @router.get("/api/agent/download-tv-apk")
+    def download_android_apk(request: Request):
+        require_user(request)
+        repo_url = os.getenv("RENDER_REPO_URL", "https://github.com/quadratto31/muj-python-server").strip().rstrip("/")
+        if repo_url.endswith(".git"):
+            repo_url = repo_url[:-4]
+        return RedirectResponse(url=f"{repo_url}/releases/download/agent-latest/VaultGrid-Omni-TV-Mobile.apk", status_code=302)
 
     @router.get("/api/agent/download-admin-exe")
     def download_admin_exe(request: Request):
