@@ -53,7 +53,6 @@ VR_PRO_CSS = r"""
   .vg-win {
     width: 820px; height: 550px; pointer-events: auto;
     display: flex; flex-direction: column;
-    background: var(--vg-glass);
     background: rgba(12, 19, 36, 0.90);
     border: 1.5px solid var(--vg-rim);
     border-radius: 28px;
