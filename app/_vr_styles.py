@@ -54,8 +54,7 @@ VR_PRO_CSS = r"""
     width: 820px; height: 550px; pointer-events: auto;
     display: flex; flex-direction: column;
     background: var(--vg-glass);
-    backdrop-filter: blur(36px) saturate(195%);
-    -webkit-backdrop-filter: blur(36px) saturate(195%);
+    background: rgba(12, 19, 36, 0.90);
     border: 1.5px solid var(--vg-rim);
     border-radius: 28px;
     box-shadow: 0 32px 80px rgba(0,0,0,0.68), inset 0 1px 0 rgba(255,255,255,0.38);
