@@ -38,6 +38,8 @@ VR_OS_HTML = r"""<!DOCTYPE html>
     <a class="hbtn" href="/">OMV</a>
   </div>
 
+  <div id="vr-err-banner" style="display:none;position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:999;background:rgba(220,38,38,0.95);color:#fff;padding:12px 18px;border-radius:12px;max-width:92vw;font-family:monospace;font-size:12.5px;"></div>
+
   <div id="gl-layer"></div>
   <div id="css-layer-l"></div>
   <div id="css-layer-r"></div>
@@ -51,6 +53,20 @@ VR_OS_HTML = r"""<!DOCTYPE html>
   <audio id="vr-audio" crossorigin="anonymous" style="display:none;"></audio>
 
   <script>
+    function showVrErr(msg) {
+      var b = document.getElementById('vr-err-banner');
+      if (b) { b.style.display = 'block'; b.textContent = msg; }
+    }
+    window.onerror = function(msg, src, line) {
+      showVrErr('JS Error (radek ' + line + '): ' + msg);
+    };
+    window.addEventListener('unhandledrejection', function(e) {
+      showVrErr('Promise Error: ' + (e.reason && e.reason.message ? e.reason.message : e.reason));
+    });
+    if (typeof THREE === 'undefined' || typeof THREE.CSS3DRenderer === 'undefined') {
+      showVrErr('Chyba načtení Three.js / CSS3DRenderer z CDN (zkontrolujte internet nebo blokátor reklam).');
+    }
+
     __VR_ENV_AND_HANDS_JS__
     __VR_WM_JS__
     __VR_APPS_JS__
@@ -59,6 +75,16 @@ VR_OS_HTML = r"""<!DOCTYPE html>
     // 6. HLAVNÍ AKCE, OVLÁDÁNÍ RUKOU, XBOX, DWELL-CLICK & 60 FPS RENDER SMYČKA
     // =========================================================================
     const audioEl = document.getElementById('vr-audio');
+
+    function updateViewportSizes() {
+      const w = window.innerWidth, h = window.innerHeight;
+      glRenderer.setSize(w, h);
+      camMono.aspect = w / h; camMono.updateProjectionMatrix();
+      camL.aspect = (w / 2) / h; camL.updateProjectionMatrix();
+      camR.aspect = (w / 2) / h; camR.updateProjectionMatrix();
+      cssRendererL.setSize(stereoMode ? w / 2 : w, h);
+      cssRendererR.setSize(w / 2, h);
+    }
 
     async function saveHorizonState() {
       fetch('/api/vr/horizon/state', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(VR) }).catch(()=>{});
@@ -126,11 +152,17 @@ VR_OS_HTML = r"""<!DOCTYPE html>
       })).json();
       window._lastAiText = `[${d.provider}]\n\n${d.answer}`;
       Object.values(WIN_OBJS).filter(w => w.cfg.app === 'ai').forEach(w => renderWindowContent(w.cfg.id));
-      if (window.speechSynthesis) {
-        window.speechSynthesis.cancel();
-        const u = new SpeechSynthesisUtterance(String(d.answer||'').replace(/[*#`]/g,''));
-        u.lang = 'cs-CZ'; window.speechSynthesis.speak(u);
-      }
+      if (d.provider === 'MISSING_KEY' || String(d.answer || '').includes('GEMINI_API_KEY')) return;
+      try {
+        const ttsRes = await fetch('/api/astra/tts', {
+          method: 'POST', headers: {'Content-Type':'application/json'},
+          body: JSON.stringify({ text: String(d.answer || '').replace(/[*#`]/g, '') })
+        });
+        if (ttsRes.ok) {
+          audioEl.src = URL.createObjectURL(await ttsRes.blob());
+          audioEl.play();
+        }
+      } catch (e) {}
     }
 
     function startVrVoice() {
@@ -164,7 +196,7 @@ VR_OS_HTML = r"""<!DOCTYPE html>
           }
         } catch (e) {} finally { pcLoopBusy = false; }
       }
-    }, 200);
+    }, 220);
 
     async function togglePassthroughAsync() {
       if (VR.env === 'passthrough') await updateVrSetting('env', 'alpine', true);
@@ -184,26 +216,17 @@ VR_OS_HTML = r"""<!DOCTYPE html>
       document.getElementById('vr-divider').style.display = stereoMode ? 'block' : 'none';
       document.getElementById('css-layer-l').style.width = stereoMode ? '50vw' : '100vw';
       document.getElementById('css-layer-r').style.display = stereoMode ? 'block' : 'none';
+      updateViewportSizes();
       syncAllWindowTransforms();
+      syncStereoMirrors();
       if (stereoMode && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(()=>{});
       saveHorizonState();
-      
-      function updateViewportSizes() {
-      if (glRenderer.xr.isPresenting) {
-        glRenderer.render(scene, camMono);
-      } else if (stereoMode) {
-        const w = window.innerWidth, h = window.innerHeight;
-        glRenderer.setScissorTest(true);
-        glRenderer.setViewport(0, 0, w / 2, h); glRenderer.setScissor(0, 0, w / 2, h);
-        glRenderer.render(scene, camL); cssRendererL.render(cssSceneL, camL);
-        glRenderer.setViewport(w / 2, 0, w / 2, h); glRenderer.setScissor(w / 2, 0, w / 2, h);
-        glRenderer.render(scene, camR); cssRendererR.render(cssSceneR, camR);
-      } else {
-        const w = window.innerWidth, h = window.innerHeight;
-        glRenderer.setScissorTest(false); glRenderer.setViewport(0, 0, w, h);
-        glRenderer.render(scene, camMono); cssRendererL.render(cssSceneL, camMono);
-      }
-    });
+    }
+    function toggleHud() { const h = document.getElementById('hud'); h.style.opacity = h.style.opacity === '0' ? '1' : '0'; }
+    function recenterHead() { cockpitRoot.rotation.y = headYaw; cockpitRootR.rotation.y = headYaw; VGSound.whoosh(); vrToast('Pohled vycentrován'); }
+    function enableGyro() {
+      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+        DeviceOrientationEvent.requestPermission().then(st => { if (st === 'granted') bindGyro(); });
       } else bindGyro();
     }
     function bindGyro() {
@@ -215,7 +238,6 @@ VR_OS_HTML = r"""<!DOCTYPE html>
       });
     }
 
-    // TAHÁNÍ OKEN MYŠÍ / DOTYKEM
     window.addEventListener('pointermove', (e) => {
       if (!dragState) return;
       const w = WIN_OBJS[dragState.id]; if (!w) return;
@@ -228,8 +250,7 @@ VR_OS_HTML = r"""<!DOCTYPE html>
       if (dragState) { dragState = null; document.body.classList.remove('is-dragging'); saveHorizonState(); }
     });
 
-    // VIRTUÁLNÍ KURZOR + OPRAVENÝ DWELL-CLICK + HAND PINCH TAHÁNÍ
-    let lastHoverTarget = null, hoverSince = 0, handDragWin = null, handPrevX = 0, handPrevY = 0;
+    let lastHoverTarget = null, hoverSince = 0, handDragWin = null, handPrevX = 0, handPrevY = 0, lastHitCheck = 0;
     const ptrEl = document.getElementById('vr-pointer');
 
     function handleVirtualPointer(nx, ny, isPinch, wasPinch) {
@@ -240,21 +261,26 @@ VR_OS_HTML = r"""<!DOCTYPE html>
       ptrEl.style.top = ptrY + 'px';
       ptrEl.classList.toggle('pinch', isPinch);
 
-      const rawEl = document.elementFromPoint(ptrX, ptrY);
-      const target = rawEl ? (rawEl.closest('.vg-interactive') || rawEl) : null;
-
-      if (target !== lastHoverTarget) {
-        if (lastHoverTarget && lastHoverTarget.classList) lastHoverTarget.classList.remove('vg-hover');
-        lastHoverTarget = target;
-        hoverSince = performance.now();
-        if (target && target.classList && target.classList.contains('vg-interactive')) {
-          target.classList.add('vg-hover');
-          VGSound.hover();
+      const now = performance.now();
+      let target = lastHoverTarget, rawEl = null;
+      if (isPinch !== wasPinch || (now - lastHitCheck) > 85) {
+        lastHitCheck = now;
+        rawEl = document.elementFromPoint(ptrX, ptrY);
+        target = rawEl ? (rawEl.closest('.vg-interactive') || rawEl) : null;
+        if (target !== lastHoverTarget) {
+          if (lastHoverTarget && lastHoverTarget.classList) lastHoverTarget.classList.remove('vg-hover');
+          lastHoverTarget = target;
+          hoverSince = now;
+          if (target && target.classList && target.classList.contains('vg-interactive')) {
+            target.classList.add('vg-hover');
+            VGSound.hover();
+          }
         }
       }
 
       if (isPinch && !wasPinch) {
         VGSound.pinch();
+        if (!rawEl) rawEl = document.elementFromPoint(ptrX, ptrY);
         const dragHandle = rawEl ? rawEl.closest('[data-drag]') : null;
         if (dragHandle) {
           const w = WIN_OBJS[dragHandle.dataset.drag];
@@ -341,32 +367,27 @@ VR_OS_HTML = r"""<!DOCTYPE html>
         syncAllWindowTransforms();
       }
 
-      const w = window.innerWidth, h = window.innerHeight;
       if (glRenderer.xr.isPresenting) {
         glRenderer.render(scene, camMono);
       } else if (stereoMode) {
+        const w = window.innerWidth, h = window.innerHeight;
         glRenderer.setScissorTest(true);
         glRenderer.setViewport(0, 0, w / 2, h); glRenderer.setScissor(0, 0, w / 2, h);
-        camL.aspect = (w / 2) / h; camL.updateProjectionMatrix();
-        glRenderer.render(scene, camL); cssRendererL.setSize(w / 2, h); cssRendererL.render(cssSceneL, camL);
+        glRenderer.render(scene, camL); cssRendererL.render(cssSceneL, camL);
 
         glRenderer.setViewport(w / 2, 0, w / 2, h); glRenderer.setScissor(w / 2, 0, w / 2, h);
-        camR.aspect = (w / 2) / h; camR.updateProjectionMatrix();
-        glRenderer.render(scene, camR); cssRendererR.setSize(w / 2, h); cssRendererR.render(cssSceneR, camR);
+        glRenderer.render(scene, camR); cssRendererR.render(cssSceneR, camR);
       } else {
+        const w = window.innerWidth, h = window.innerHeight;
         glRenderer.setScissorTest(false); glRenderer.setViewport(0, 0, w, h);
-        camMono.aspect = w / h; camMono.updateProjectionMatrix();
-        glRenderer.render(scene, camMono); cssRendererL.setSize(w, h); cssRendererL.render(cssSceneL, camMono);
+        glRenderer.render(scene, camMono); cssRendererL.render(cssSceneL, camMono);
       }
     });
 
-    window.addEventListener('resize', () => {
-      glRenderer.setSize(window.innerWidth, window.innerHeight);
-      cssRendererL.setSize(stereoMode ? window.innerWidth / 2 : window.innerWidth, window.innerHeight);
-      cssRendererR.setSize(window.innerWidth / 2, window.innerHeight);
-    });
+    window.addEventListener('resize', updateViewportSizes);
 
     (async function bootHorizon() {
+      updateViewportSizes();
       createDock3D();
       (VR.windows || []).forEach(createSpatialWindow);
       await buildEnvironment(scene, VR.env || 'alpine', !!VR.hand_tracking, VR.hand_cam || 'environment');
