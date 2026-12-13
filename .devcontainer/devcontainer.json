@@ -1,0 +1,16 @@
+{
+  "name": "VaultGrid PC OS - Cloud Lab",
+  "image": "mcr.microsoft.com/devcontainers/universal:latest",
+  "features": {
+    "ghcr.io/devcontainers/features/docker-in-docker:2": {},
+    "ghcr.io/devcontainers/features/desktop-lite:1": {}
+  },
+  "forwardPorts": [6080, 5000, 8000],
+  "portsAttributes": {
+    "6080": {
+      "label": "VaultGrid OS Desktop",
+      "onAutoForward": "openBrowser"
+    }
+  },
+  "postCreateCommand": "sudo apt-get update && sudo apt-get install -y wine64 curl && pip install -r requirements.txt"
+}
