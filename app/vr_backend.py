@@ -17,7 +17,7 @@ DEFAULT_HORIZON_STATE: Dict[str, Any] = {
     "fov": 78,
     "curve": 5.5,
     "env": "alpine",
-    "hand_tracking": True,
+    "hand_tracking": False,
     "hand_cam": "environment",
     "dwell": True,
     "pixel_ratio": 1.5,
