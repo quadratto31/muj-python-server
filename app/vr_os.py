@@ -187,6 +187,16 @@ VR_OS_HTML = r"""<!DOCTYPE html>
       syncAllWindowTransforms();
       if (stereoMode && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(()=>{});
       saveHorizonState();
+      
+      function updateViewportSizes() {
+      const w = window.innerWidth, h = window.innerHeight;
+      glRenderer.setSize(w, h);
+      camMono.aspect = w / h; camMono.updateProjectionMatrix();
+      camL.aspect = (w / 2) / h; camL.updateProjectionMatrix();
+      camR.aspect = (w / 2) / h; camR.updateProjectionMatrix();
+      cssRendererL.setSize(stereoMode ? w / 2 : w, h);
+      cssRendererR.setSize(w / 2, h);
+    }
     }
     function toggleHud() { const h = document.getElementById('hud'); h.style.opacity = h.style.opacity === '0' ? '1' : '0'; }
     function recenterHead() { cockpitRoot.rotation.y = headYaw; cockpitRootR.rotation.y = headYaw; VGSound.whoosh(); vrToast('Pohled vycentrován'); }
