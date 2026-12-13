@@ -166,7 +166,6 @@ function renderDock3D() {
       ${ic}<span>${lbl}</span><div class="dock-dot"></div>
     </div>
   `).join('');
-  if (stereoMode) syncStereoMirrors();
 }
 
 function createSpatialWindow(cfg) {
