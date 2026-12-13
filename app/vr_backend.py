@@ -7,7 +7,7 @@ import urllib.request
 import urllib.parse
 from typing import Dict, Any, List
 from fastapi import APIRouter, Request, Response, HTTPException
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, HTMLResponse
 
 VR_PAIR_CODES: Dict[str, Dict[str, Any]] = {}
 
