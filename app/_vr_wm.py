@@ -215,6 +215,7 @@ function createSpatialWindow(cfg) {
   renderWindowContent(cfg.id);
   renderDock3D();
   return WIN_OBJS[cfg.id];
+  if (stereoMode) syncStereoMirrors();
 }
 
 function togglePinWin(id) {
