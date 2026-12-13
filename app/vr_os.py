@@ -189,20 +189,21 @@ VR_OS_HTML = r"""<!DOCTYPE html>
       saveHorizonState();
       
       function updateViewportSizes() {
-      const w = window.innerWidth, h = window.innerHeight;
-      glRenderer.setSize(w, h);
-      camMono.aspect = w / h; camMono.updateProjectionMatrix();
-      camL.aspect = (w / 2) / h; camL.updateProjectionMatrix();
-      camR.aspect = (w / 2) / h; camR.updateProjectionMatrix();
-      cssRendererL.setSize(stereoMode ? w / 2 : w, h);
-      cssRendererR.setSize(w / 2, h);
-    }
-    }
-    function toggleHud() { const h = document.getElementById('hud'); h.style.opacity = h.style.opacity === '0' ? '1' : '0'; }
-    function recenterHead() { cockpitRoot.rotation.y = headYaw; cockpitRootR.rotation.y = headYaw; VGSound.whoosh(); vrToast('Pohled vycentrován'); }
-    function enableGyro() {
-      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-        DeviceOrientationEvent.requestPermission().then(st => { if (st === 'granted') bindGyro(); });
+      if (glRenderer.xr.isPresenting) {
+        glRenderer.render(scene, camMono);
+      } else if (stereoMode) {
+        const w = window.innerWidth, h = window.innerHeight;
+        glRenderer.setScissorTest(true);
+        glRenderer.setViewport(0, 0, w / 2, h); glRenderer.setScissor(0, 0, w / 2, h);
+        glRenderer.render(scene, camL); cssRendererL.render(cssSceneL, camL);
+        glRenderer.setViewport(w / 2, 0, w / 2, h); glRenderer.setScissor(w / 2, 0, w / 2, h);
+        glRenderer.render(scene, camR); cssRendererR.render(cssSceneR, camR);
+      } else {
+        const w = window.innerWidth, h = window.innerHeight;
+        glRenderer.setScissorTest(false); glRenderer.setViewport(0, 0, w, h);
+        glRenderer.render(scene, camMono); cssRendererL.render(cssSceneL, camMono);
+      }
+    });
       } else bindGyro();
     }
     function bindGyro() {
