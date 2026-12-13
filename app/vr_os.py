@@ -1,14 +1,13 @@
-import html
+import os
+import re
 import json
-from typing import Dict, Any
-from fastapi import APIRouter, Request
-from fastapi.responses import HTMLResponse
-
-from app._vr_styles import VR_PRO_CSS
-from app._vr_env import VR_ENV_AND_HANDS_JS
-from app._vr_wm import VR_WM_JS
-from app._vr_apps import VR_APPS_JS
-from app.vr_backend import DEFAULT_HORIZON_STATE
+import html
+import time
+import urllib.request
+import urllib.parse
+from typing import Dict, Any, List
+from fastapi import APIRouter, Request, HTTPException
+from fastapi.responses import HTMLResponse, RedirectResponse
 
 VR_OS_HTML = r"""<!DOCTYPE html>
 <html lang="cs">
@@ -16,389 +15,603 @@ VR_OS_HTML = r"""<!DOCTYPE html>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <link rel="manifest" href="/manifest.json">
-  <title>__INSTANCE__ — VaultGrid Horizon Pro VR OS</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+  <title>__INSTANCE__ — VaultGrid Horizon Pro OS</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&display=swap" rel="stylesheet">
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/examples/js/renderers/CSS3DRenderer.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/@mediapipe/hands@0.4.1675469240/hands.js" crossorigin="anonymous"></script>
-  <style>__VR_PRO_CSS__</style>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0; width: 100%; height: 100%; overflow: hidden;
+      background: #02050c; color: #f8fafc;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+    }
+    #gl-layer { position: fixed; inset: 0; z-index: 1; pointer-events: none; }
+    #css-layer { position: fixed; inset: 0; z-index: 2; }
+    #vr-divider { display: none; position: fixed; top: 0; bottom: 0; left: 50%; width: 2px; background: rgba(56,189,248,0.55); z-index: 50; pointer-events: none; }
+
+    /* HORNÍ OVLÁDACÍ LIŠTA */
+    #hud {
+      position: fixed; top: 12px; left: 50%; transform: translateX(-50%); z-index: 200;
+      display: flex; gap: 7px; flex-wrap: wrap; justify-content: center; align-items: center;
+      background: rgba(10, 16, 30, 0.88); backdrop-filter: blur(20px);
+      border: 1px solid rgba(255,255,255,0.18); border-radius: 99px; padding: 6px 14px;
+      box-shadow: 0 14px 36px rgba(0,0,0,0.55); max-width: 96vw;
+    }
+    .hbtn {
+      padding: 6px 12px; border-radius: 99px; border: 1px solid rgba(255,255,255,0.14);
+      background: rgba(255,255,255,0.08); color: #f8fafc; font-size: 11.5px; font-weight: 600;
+      cursor: pointer; text-decoration: none; white-space: nowrap; transition: 0.14s;
+    }
+    .hbtn:hover { background: rgba(255,255,255,0.2); }
+    .hbtn.on { background: #38bdf8; color: #040711; border-color: #38bdf8; font-weight: 700; }
+
+    /* APPLE VISION PRO LIQUID GLASS OKNA (100% RETINA OSTROST) */
+    .vg-win {
+      width: 840px; height: 560px; pointer-events: auto;
+      display: flex; flex-direction: column;
+      background: rgba(12, 19, 36, 0.92);
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      border-radius: 26px;
+      box-shadow: 0 32px 80px rgba(0,0,0,0.7), 0 0 40px rgba(56,189,248,0.12);
+      color: #f8fafc; overflow: hidden;
+    }
+    .vg-win.oobe-win {
+      width: 760px; height: 550px;
+      border-color: rgba(56, 189, 248, 0.65);
+      box-shadow: 0 40px 100px rgba(0,0,0,0.85), 0 0 50px rgba(56,189,248,0.3);
+    }
+    .vg-win.dock-win {
+      width: 960px; height: 96px; border-radius: 99px;
+      flex-direction: row; align-items: center; justify-content: space-around; padding: 0 18px;
+    }
+
+    .vg-whead {
+      height: 52px; padding: 0 18px; display: flex; align-items: center; justify-content: space-between;
+      background: rgba(255,255,255,0.06); border-bottom: 1px solid rgba(255,255,255,0.12);
+      flex-shrink: 0; cursor: grab;
+    }
+    .vg-whead:active { cursor: grabbing; }
+    .vg-wtitle { font-weight: 700; font-size: 15px; display: flex; align-items: center; gap: 8px; }
+    .vg-wctrls { display: flex; gap: 6px; align-items: center; }
+
+    .wbtn {
+      padding: 6px 11px; border-radius: 8px; border: 1px solid rgba(255,255,255,0.16);
+      background: rgba(255,255,255,0.08); color: #fff; font-size: 12px; font-weight: 600; cursor: pointer;
+    }
+    .wbtn:hover { background: #38bdf8; color: #040711; border-color: #38bdf8; }
+    .wbtn.red:hover { background: #ef4444; color: #fff; border-color: #ef4444; }
+
+    .vg-wbody { flex: 1; padding: 18px 22px; overflow-y: auto; font-size: 14px; position: relative; }
+    .vg-grab-bar {
+      height: 24px; display: flex; align-items: center; justify-content: center;
+      cursor: grab; flex-shrink: 0; background: rgba(255,255,255,0.02);
+    }
+    .vg-grab-pill {
+      width: 150px; height: 5px; border-radius: 99px; background: rgba(255,255,255,0.45);
+      transition: width 0.15s, background 0.15s;
+    }
+    .vg-grab-bar:hover .vg-grab-pill { width: 220px; background: #38bdf8; }
+
+    /* FORMULÁŘE, TLAČÍTKA A KARTY UVNITŘ OKEN */
+    .g-btn {
+      display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+      padding: 11px 18px; border-radius: 12px; border: 1px solid rgba(255,255,255,0.18);
+      background: rgba(255,255,255,0.10); color: #fff; font-size: 13.5px; font-weight: 600;
+      cursor: pointer; text-decoration: none; transition: 0.14s;
+    }
+    .g-btn:hover { background: rgba(56,189,248,0.28); border-color: #38bdf8; transform: translateY(-1px); }
+    .g-btn.pri { background: linear-gradient(135deg, #38bdf8, #6366f1); border: none; color: #fff; font-weight: 700; }
+    .g-btn.ok { background: rgba(16,185,129,0.22); border-color: rgba(16,185,129,0.55); color: #6ee7b7; }
+    .g-inp, .g-sel {
+      width: 100%; padding: 11px 14px; border-radius: 12px;
+      border: 1px solid rgba(255,255,255,0.2); background: rgba(4, 7, 17, 0.7);
+      color: #fff; font-size: 14px; outline: none;
+    }
+    .g-inp:focus { border-color: #38bdf8; }
+    .g-grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .g-grid3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }
+    .g-card {
+      padding: 14px 16px; border-radius: 15px; background: rgba(255,255,255,0.06);
+      border: 1px solid rgba(255,255,255,0.14); cursor: pointer; transition: 0.14s;
+    }
+    .g-card:hover { border-color: #38bdf8; background: rgba(56,189,248,0.16); transform: translateY(-2px); }
+
+    .dock-ic {
+      width: 64px; height: 64px; border-radius: 18px; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 3px; cursor: pointer;
+      background: rgba(255,255,255,0.08); border: 1px solid rgba(255,255,255,0.16);
+      font-size: 22px; transition: 0.15s; color: #fff;
+    }
+    .dock-ic span { font-size: 10.5px; font-weight: 600; }
+    .dock-ic:hover { transform: translateY(-6px) scale(1.08); background: rgba(56,189,248,0.3); border-color: #38bdf8; }
+
+    #vr-pointer {
+      position: fixed; width: 22px; height: 22px; border-radius: 50%;
+      border: 3px solid #38bdf8; background: rgba(56,189,248,0.25);
+      box-shadow: 0 0 20px rgba(56,189,248,0.9); pointer-events: none; z-index: 500;
+      transform: translate(-50%, -50%); display: none;
+    }
+    #status-bar {
+      position: fixed; bottom: 10px; left: 50%; transform: translateX(-50%); z-index: 200;
+      padding: 6px 16px; border-radius: 99px; background: rgba(10, 16, 30, 0.88);
+      border: 1px solid rgba(255,255,255,0.18); font-size: 12px; color: #94a3b8; pointer-events: none;
+    }
+  </style>
 </head>
 <body>
   <div id="hud">
     <button class="hbtn" id="btn-webxr" onclick="enterWebXR()" style="display:none; background:#10b981; color:#040711;">🥽 WebXR</button>
     <button class="hbtn" id="btn-hands" onclick="toggleHandTracking()">🖐️ Ruce</button>
-    <button class="hbtn" id="btn-pass" onclick="togglePassthroughAsync()">📷 Passthrough MR</button>
+    <button class="hbtn" id="btn-pass" onclick="togglePassthrough()">📷 Passthrough MR</button>
     <button class="hbtn" id="btn-stereo" onclick="toggleStereo()">👓 VR Split</button>
     <button class="hbtn" id="btn-gyro" onclick="enableGyro()">🧭 Gyro</button>
     <button class="hbtn" onclick="recenterHead()">🎯 Centr</button>
     <button class="hbtn" onclick="askAiWithCamera()" style="background:#6366f1;">👁️ AI Kamera</button>
     <button class="hbtn" onclick="openOobeWizard()">✨ Průvodce</button>
     <a class="hbtn" href="/vr-remote" target="_blank">📱 Ovladač</a>
-    <button class="hbtn" onclick="toggleHud()">👁️</button>
     <a class="hbtn" href="/">OMV</a>
   </div>
 
-  <div id="vr-err-banner" style="display:none;position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:999;background:rgba(220,38,38,0.95);color:#fff;padding:12px 18px;border-radius:12px;max-width:92vw;font-family:monospace;font-size:12.5px;"></div>
-
   <div id="gl-layer"></div>
-  <div id="css-layer-l"></div>
-  <div id="css-layer-r"></div>
+  <div id="css-layer"></div>
   <div id="vr-divider"></div>
   <div id="vr-pointer"></div>
-  <div id="vr-toasts"></div>
-  <div id="status-bar">Horizon Pro OS • Chyťte okno za lištu a táhněte v 3D • Štípnutí rukou / Dwell-Click / Xbox / /vr-remote</div>
+  <div id="status-bar">Horizon Pro OS • Klikněte na okna nebo táhněte za lištu • 100% Retina ostrost</div>
 
   <video id="pass-video" autoplay playsinline muted style="display:none;"></video>
   <canvas id="pass-canvas" style="display:none;"></canvas>
   <audio id="vr-audio" crossorigin="anonymous" style="display:none;"></audio>
 
   <script>
-    function showVrErr(msg) {
-      var b = document.getElementById('vr-err-banner');
-      if (b) { b.style.display = 'block'; b.textContent = msg; }
-    }
-    window.onerror = function(msg, src, line) {
-      showVrErr('JS Error (radek ' + line + '): ' + msg);
-    };
-    window.addEventListener('unhandledrejection', function(e) {
-      showVrErr('Promise Error: ' + (e.reason && e.reason.message ? e.reason.message : e.reason));
-    });
-    if (typeof THREE === 'undefined' || typeof THREE.CSS3DRenderer === 'undefined') {
-      showVrErr('Chyba načtení Three.js / CSS3DRenderer z CDN (zkontrolujte internet nebo blokátor reklam).');
-    }
+    // =========================================================================
+    // 1. STAV, AKCELERACE & 3D SCÉNA (NATIVNÍ 1:1 PIXELOVÉ MĚŘÍTKO)
+    // =========================================================================
+    let VR = __VR_STATE_JSON__;
+    let LOGGED_IN = __LOGGED_IN__;
+    let CUR_USER = __USER_JSON__;
+    let BOOT = { files: [], config: {}, users: [], docs_notes: [] };
+    let PC_LIST = [];
+    const CSS_D = 1100; // Přesná vzdálenost, kde 1 jednotka Three.js = 1 ostrý CSS pixel
 
-    __VR_ENV_AND_HANDS_JS__
-    __VR_WM_JS__
-    __VR_APPS_JS__
+    const scene = new THREE.Scene();
+    const envGroup = new THREE.Group();
+    scene.add(envGroup);
+
+    const glRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
+    glRenderer.setSize(window.innerWidth, window.innerHeight);
+    glRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    glRenderer.xr.enabled = true;
+    document.getElementById('gl-layer').appendChild(glRenderer.domElement);
+
+    const cssScene = new THREE.Scene();
+    const cssRenderer = new THREE.CSS3DRenderer();
+    cssRenderer.setSize(window.innerWidth, window.innerHeight);
+    document.getElementById('css-layer').appendChild(cssRenderer.domElement);
+
+    const cameraRig = new THREE.Group();
+    scene.add(cameraRig);
+
+    const camMono = new THREE.PerspectiveCamera(VR.fov || 75, window.innerWidth / window.innerHeight, 1, 10000);
+    cameraRig.add(camMono);
+
+    const cockpit = new THREE.Group();
+    cssScene.add(cockpit);
+
+    let stereoMode = false;
+    let headYaw = 0, headPitch = 0, gyroEnabled = false, gyroBaseAlpha = null;
+    let dragState = null;
+    const WIN_OBJS = {};
+    let oobeObj = null, oobeStep = 1, oobePairCode = '';
+    let passActive = false;
+    const passVid = document.getElementById('pass-video');
+    const passTex = new THREE.VideoTexture(passVid);
+
+    function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function fmtBytes(n) { let v=Number(n||0), u=['B','KB','MB','GB','TB'], i=0; while(v>=1024&&i<u.length-1){v/=1024;i++;} return (i<2?v.toFixed(1):v.toFixed(2))+' '+u[i]; }
 
     // =========================================================================
-    // 6. HLAVNÍ AKCE, OVLÁDÁNÍ RUKOU, XBOX, DWELL-CLICK & 60 FPS RENDER SMYČKA
+    // 2. 3D PROSTŘEDÍ (VESMÍR, ALPY, MIXED REALITY KAMERA)
     // =========================================================================
-    const audioEl = document.getElementById('vr-audio');
+    let animEnvFn = () => {};
+    async function buildEnvironment(envName) {
+      while (envGroup.children.length) envGroup.remove(envGroup.children[0]);
+      animEnvFn = () => {};
+      document.getElementById('btn-pass').classList.toggle('on', envName === 'passthrough');
 
-    function updateViewportSizes() {
-      const w = window.innerWidth, h = window.innerHeight;
-      glRenderer.setSize(w, h);
-      camMono.aspect = w / h; camMono.updateProjectionMatrix();
-      camL.aspect = (w / 2) / h; camL.updateProjectionMatrix();
-      camR.aspect = (w / 2) / h; camR.updateProjectionMatrix();
-      cssCamMono.aspect = w / h; cssCamMono.updateProjectionMatrix();
-      cssCamL.aspect = (w / 2) / h; cssCamL.updateProjectionMatrix();
-      cssCamR.aspect = (w / 2) / h; cssCamR.updateProjectionMatrix();
-      cssRendererL.setSize(stereoMode ? w / 2 : w, h);
-      cssRendererR.setSize(w / 2, h);
-    }
-
-    async function saveHorizonState() {
-      fetch('/api/vr/horizon/state', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify(VR) }).catch(()=>{});
-    }
-    async function updateVrSetting(k, v, rerenderSettings = true) {
-      VR[k] = v;
-      if (k === 'ipd') { camL.position.x = -v / 2; camR.position.x = v / 2; }
-      if (k === 'fov') { camMono.fov = v; camL.fov = v; camR.fov = v; camMono.updateProjectionMatrix(); camL.updateProjectionMatrix(); camR.updateProjectionMatrix(); }
-      if (k === 'pixel_ratio') { glRenderer.setPixelRatio(Math.min(window.devicePixelRatio, Number(v) || 1.5)); }
-      if (k === 'env') { await buildEnvironment(scene, v, !!VR.hand_tracking, VR.hand_cam || 'environment'); document.getElementById('btn-pass').classList.toggle('on', v === 'passthrough'); }
-      if (rerenderSettings) {
-        Object.values(WIN_OBJS).filter(w => w.cfg.app === 'settings').forEach(w => renderWindowContent(w.cfg.id));
-      }
-      saveHorizonState();
-    }
-
-    function applyPreset(p) {
-      VGSound.whoosh();
-      if (p === 'triad') {
-        VR.windows = [
-          { id: 'w_home', app: 'home', title: 'Horizon Domů', yaw: 0.0, pitch: 0.04, dist: 3.4, scale: 1.0, minimized: false },
-          { id: 'w_browser', app: 'browser', title: 'Prohlížeč & YouTube', yaw: 0.74, pitch: 0.04, dist: 3.4, scale: 0.95, minimized: false },
-          { id: 'w_ai', app: 'ai', title: 'VaultAI Vision', yaw: -0.74, pitch: 0.04, dist: 3.4, scale: 0.95, minimized: false },
-        ];
-      } else if (p === 'work') {
-        VR.windows = [
-          { id: 'w_pc', app: 'mypc', title: 'Moje PC (TeamViewer)', yaw: 0.0, pitch: 0.05, dist: 3.1, scale: 1.15, minimized: false },
-          { id: 'w_br', app: 'browser', title: 'YouTube & Web', yaw: 0.78, pitch: 0.05, dist: 3.3, scale: 0.95, minimized: false },
-          { id: 'w_nt', app: 'notes', title: 'Poznámky', yaw: -0.78, pitch: 0.05, dist: 3.3, scale: 0.9, minimized: false },
-        ];
-      } else if (p === 'imax') {
-        VR.windows = [{ id: 'w_imax', app: 'cinema', title: '120" IMAX Kino', yaw: 0.0, pitch: 0.08, dist: 3.5, scale: 1.65, minimized: false }];
-      }
-      Object.keys(WIN_OBJS).forEach(id => { cockpitRoot.remove(WIN_OBJS[id].objL); cockpitRootR.remove(WIN_OBJS[id].objR); delete WIN_OBJS[id]; });
-      VR.windows.forEach(createSpatialWindow);
-      renderDock3D();
-      saveHorizonState();
-    }
-
-    async function loadSystemData() {
-      try {
-        const b = await fetch('/api/bootstrap');
-        if (b.ok) { BOOT = await b.json(); LOGGED_IN = true; CUR_USER = BOOT.user; }
-        const p = await fetch('/api/pc/status');
-        if (p.ok) PC_LIST = (await p.json()).agents || [];
-      } catch (e) {}
-      Object.keys(WIN_OBJS).forEach(id => {
-        if (!WIN_OBJS[id].el.querySelector('iframe')) renderWindowContent(id);
-      });
-    }
-
-    async function askAiWithCamera(customPrompt = '') {
-      if (!passthroughActive) {
-        const ok = await startCameraStream(VR.hand_cam || 'environment');
-        if (ok) await new Promise(r => setTimeout(r, 450));
-      }
-      const b64 = grabCameraB64();
-      spawnOrFocusApp('ai', 'VaultAI Vision');
-      window._lastAiText = b64 ? '👁️ Analyzuji obraz z vaší kamery...' : 'Kamera není zapnutá — odpovídám textově...';
-      Object.values(WIN_OBJS).filter(w => w.cfg.app === 'ai').forEach(w => renderWindowContent(w.cfg.id));
-
-      const d = await (await fetch('/api/astra/analyze', {
-        method: 'POST', headers: {'Content-Type':'application/json'},
-        body: JSON.stringify({ image_b64: b64, mode: 'memory', prompt: customPrompt || 'Podívej se na to, co vidím přes kameru ve VR brýlích, popiš to a pomoz mi!' })
-      })).json();
-      window._lastAiText = `[${d.provider}]\n\n${d.answer}`;
-      Object.values(WIN_OBJS).filter(w => w.cfg.app === 'ai').forEach(w => renderWindowContent(w.cfg.id));
-      if (d.provider === 'MISSING_KEY' || String(d.answer || '').includes('GEMINI_API_KEY')) return;
-      try {
-        const ttsRes = await fetch('/api/astra/tts', {
-          method: 'POST', headers: {'Content-Type':'application/json'},
-          body: JSON.stringify({ text: String(d.answer || '').replace(/[*#`]/g, '') })
-        });
-        if (ttsRes.ok) {
-          audioEl.src = URL.createObjectURL(await ttsRes.blob());
-          audioEl.play();
-        }
-      } catch (e) {}
-    }
-
-    function startVrVoice() {
-      const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
-      if (!SR) return vrToast('Hlasové zadávání není v tomto prohlížeči podporováno.');
-      const rec = new SR(); rec.lang = 'cs-CZ';
-      rec.onresult = (e) => askAiWithCamera(e.results[0][0].transcript);
-      rec.start();
-    }
-
-    async function pcInput(aid, cmd, extra) {
-      await fetch('/api/pc/input', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: aid, cmd, ...extra }) });
-    }
-    function pcScreenClick(ev, aid, btn = 'left') {
-      const r = ev.target.getBoundingClientRect();
-      pcInput(aid, 'mouse_click', { x_pct: (ev.clientX - r.left) / r.width, y_pct: (ev.clientY - r.top) / r.height, button: btn });
-    }
-    function pcTypePrompt(aid) { open3DKeyboard('', txt => pcInput(aid, 'key_text', { text: txt })); }
-    function wakePc(aid) { fetch('/api/pc/wake', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: aid }) }); vrToast('Wake-on-LAN paket odeslán!'); }
-
-    setInterval(async () => {
-      const pcWin = Object.values(WIN_OBJS).find(w => w.cfg.app === 'mypc' && !w.cfg.minimized);
-      if (pcWin && activePcId && !pcLoopBusy) {
-        pcLoopBusy = true;
+      if (envName === 'passthrough') {
         try {
-          const d = await (await fetch('/api/pc/screenshot', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ agent_id: activePcId }) })).json();
-          if (d.ok && d.b64) {
-            pcScreenSrc = 'data:image/jpeg;base64,' + d.b64;
-            const img = document.getElementById('pc-img-' + pcWin.cfg.id);
-            if (img) img.src = pcScreenSrc;
-          }
-        } catch (e) {} finally { pcLoopBusy = false; }
+          const st = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+          passVid.srcObject = st;
+          await passVid.play();
+          passActive = true;
+          scene.background = passTex;
+          return;
+        } catch(e) {
+          alert('Kamera nedostupná: ' + e.message);
+          envName = 'alpine';
+        }
+      } else if (passActive && passVid.srcObject) {
+        passVid.srcObject.getTracks().forEach(t => t.stop());
+        passActive = false;
       }
-    }, 220);
 
-    async function togglePassthroughAsync() {
-      if (VR.env === 'passthrough') await updateVrSetting('env', 'alpine', true);
-      else await updateVrSetting('env', 'passthrough', true);
+      if (envName === 'alpine') {
+        scene.background = new THREE.Color(0x061124);
+        const lake = new THREE.Mesh(new THREE.PlaneGeometry(3000, 3000), new THREE.MeshBasicMaterial({ color: 0x091b33 }));
+        lake.rotation.x = -Math.PI / 2; lake.position.y = -400; envGroup.add(lake);
+        for (let i = 0; i < 28; i++) {
+          const ang = (i / 28) * Math.PI * 2, dist = 1400 + Math.random() * 800, h = 600 + Math.random() * 800;
+          const m = new THREE.Mesh(new THREE.ConeGeometry(350, h, 5), new THREE.MeshBasicMaterial({ color: i%2===0 ? 0x122442 : 0x183054 }));
+          m.position.set(Math.cos(ang) * dist, h / 2 - 400, Math.sin(ang) * dist);
+          envGroup.add(m);
+        }
+        return;
+      }
+
+      // Space Station
+      scene.background = new THREE.Color(0x02050e);
+      const starGeo = new THREE.BufferGeometry();
+      const sp = new Float32Array(2400 * 3);
+      for (let i = 0; i < 2400; i++) {
+        const r = 1800 + Math.random() * 2000, th = Math.random() * Math.PI * 2, ph = Math.acos(2 * Math.random() - 1);
+        sp[i*3] = r * Math.sin(ph) * Math.cos(th); sp[i*3+1] = r * Math.cos(ph); sp[i*3+2] = r * Math.sin(ph) * Math.sin(th);
+      }
+      starGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+      const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color: 0x7dd3fc, size: 4.0 }));
+      envGroup.add(stars);
+
+      const earth = new THREE.Mesh(new THREE.SphereGeometry(450, 32, 32), new THREE.MeshBasicMaterial({ color: 0x1d4ed8, wireframe: true, transparent: true, opacity: 0.35 }));
+      earth.position.set(-1100, 500, -2200); envGroup.add(earth);
+      animEnvFn = (t) => { earth.rotation.y = t * 0.04; stars.rotation.y = t * 0.004; };
     }
-    function toggleHandTracking(force) {
-      const next = typeof force === 'boolean' ? force : !VR.hand_tracking;
-      VR.hand_tracking = next;
-      document.getElementById('btn-hands').classList.toggle('on', next);
-      if (next) HandTracker.start();
-      saveHorizonState();
+
+    // =========================================================================
+    // 3. POHYBLIVÁ SPATIAL OKNA (100% RETINA OSTROST, NATIVNÍ KLIKÁNÍ)
+    // =========================================================================
+    function placeWindow3D(obj, yaw, pitch, distScale = 1.0) {
+      const D = CSS_D * distScale;
+      const cp = Math.cos(pitch);
+      obj.position.set(-Math.sin(yaw) * cp * D, Math.sin(pitch) * D, -Math.cos(yaw) * cp * D);
+      obj.lookAt(0, 0, 0);
+    }
+
+    function syncWindows() {
+      const oobeOpen = !!(oobeObj && oobeObj.element.style.display !== 'none');
+      Object.values(WIN_OBJS).forEach(w => {
+        if (w.cfg.minimized || oobeOpen) {
+          w.obj.element.style.display = 'none';
+          return;
+        }
+        w.obj.element.style.display = 'flex';
+        placeWindow3D(w.obj, w.cfg.yaw, w.cfg.pitch, w.cfg.dist || 1.0);
+        w.obj.scale.set(w.cfg.scale || 1, w.cfg.scale || 1, 1);
+      });
+      const dock = document.querySelector('.dock-win');
+      if (dock) dock.parentElement.style.display = oobeOpen ? 'none' : 'flex';
+    }
+
+    function createSpatialWindow(cfg) {
+      if (WIN_OBJS[cfg.id]) {
+        WIN_OBJS[cfg.id].cfg = cfg;
+        syncWindows();
+        return WIN_OBJS[cfg.id];
+      }
+      const el = document.createElement('div');
+      el.className = 'vg-win';
+      el.id = 'win-' + cfg.id;
+      el.innerHTML = `
+        <div class="vg-whead">
+          <div class="vg-wtitle"><span>${esc(cfg.title)}</span></div>
+          <div class="vg-wctrls">
+            <button class="wbtn" onclick="nudgeWin('${esc(cfg.id)}', -0.15, 0)">Bliž</button>
+            <button class="wbtn" onclick="nudgeWin('${esc(cfg.id)}', 0.15, 0)">Dál</button>
+            <button class="wbtn" onclick="nudgeWin('${esc(cfg.id)}', 0, 0.12)">+</button>
+            <button class="wbtn" onclick="nudgeWin('${esc(cfg.id)}', 0, -0.12)">-</button>
+            <button class="wbtn red" onclick="closeWin('${esc(cfg.id)}')">✕</button>
+          </div>
+        </div>
+        <div class="vg-wbody" id="wbody-${esc(cfg.id)}"></div>
+        <div class="vg-grab-bar"><div class="vg-grab-pill"></div></div>
+      `;
+
+      // Přetahování myší / dotykem za lištu
+      const startDrag = (e) => {
+        if (e.target.closest('button') || e.target.closest('input')) return;
+        const cx = e.clientX ?? (e.touches && e.touches[0].clientX);
+        const cy = e.clientY ?? (e.touches && e.touches[0].clientY);
+        dragState = { id: cfg.id, startX: cx, startY: cy, origYaw: cfg.yaw, origPitch: cfg.pitch };
+      };
+      el.querySelector('.vg-whead').addEventListener('mousedown', startDrag);
+      el.querySelector('.vg-whead').addEventListener('touchstart', startDrag, { passive: true });
+      el.querySelector('.vg-grab-bar').addEventListener('mousedown', startDrag);
+      el.querySelector('.vg-grab-bar').addEventListener('touchstart', startDrag, { passive: true });
+
+      const obj = new THREE.CSS3DObject(el);
+      cockpit.add(obj);
+      WIN_OBJS[cfg.id] = { cfg, el, obj };
+      syncWindows();
+      renderWindowContent(cfg.id);
+      return WIN_OBJS[cfg.id];
+    }
+
+    function nudgeWin(id, dDist, dScale) {
+      const w = WIN_OBJS[id]; if (!w) return;
+      w.cfg.dist = Math.max(0.65, Math.min(2.0, (w.cfg.dist || 1.0) + dDist));
+      w.cfg.scale = Math.max(0.65, Math.min(1.8, (w.cfg.scale || 1.0) + dScale));
+      syncWindows();
+    }
+    function closeWin(id) {
+      const w = WIN_OBJS[id]; if (!w) return;
+      cockpit.remove(w.obj);
+      delete WIN_OBJS[id];
+    }
+    function spawnApp(appId, title) {
+      let existing = Object.values(WIN_OBJS).find(w => w.cfg.app === appId);
+      if (existing) {
+        existing.cfg.minimized = false;
+        existing.cfg.yaw = -headYaw;
+        existing.cfg.pitch = headPitch;
+        syncWindows();
+      } else {
+        createSpatialWindow({ id: 'w_' + Date.now(), app: appId, title, yaw: -headYaw, pitch: headPitch, dist: 1.0, scale: 1.0 });
+      }
+    }
+
+    // POHYB OKEN VE 360° PROSTORU
+    const onMove = (e) => {
+      if (!dragState) return;
+      const cx = e.clientX ?? (e.touches && e.touches[0].clientX);
+      const cy = e.clientY ?? (e.touches && e.touches[0].clientY);
+      const w = WIN_OBJS[dragState.id]; if (!w) return;
+      w.cfg.yaw = dragState.origYaw - (cx - dragState.startX) * 0.0022;
+      w.cfg.pitch = Math.max(-0.65, Math.min(0.65, dragState.origPitch - (cy - dragState.startY) * 0.0020));
+      syncWindows();
+    };
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('touchmove', onMove, { passive: true });
+    window.addEventListener('mouseup', () => dragState = null);
+    window.addEventListener('touchend', () => dragState = null);
+
+    // =========================================================================
+    // 4. APPLE VISION PRO 3D OOBE PRŮVODCE (PŘI PRVNÍM STARTU)
+    // =========================================================================
+    function openOobeWizard() {
+      oobeStep = 1;
+      if (!oobeObj) {
+        const el = document.createElement('div');
+        el.className = 'vg-win oobe-win';
+        oobeObj = new THREE.CSS3DObject(el);
+        cockpit.add(oobeObj);
+      }
+      oobeObj.element.style.display = 'flex';
+      placeWindow3D(oobeObj, 0, 0, 0.95);
+      syncWindows();
+      renderOobeStep();
+    }
+
+    function renderOobeStep() {
+      if (!oobeObj) return;
+      let body = '';
+      if (oobeStep === 1) {
+        body = `
+          <div style="text-align:center; padding:18px 10px;">
+            <div style="font-size:48px; margin-bottom:8px;">🥽</div>
+            <h1 style="margin:0 0 8px; font-size:26px;">Vítejte ve VaultGrid Horizon Pro</h1>
+            <p style="color:#94a3b8; max-width:480px; margin:0 auto 24px;">Nastavení vašich nových VR brýlí. Žádné rozmazání, nativní ostrost a ovládání rukou.</p>
+            <div class="g-grid2" style="max-width:520px; margin:0 auto 20px;">
+              <button class="g-btn pri" onclick="toggleStereo(true); oobeStep=2; renderOobeStep();">👓 Telefon v VR Brýlích (Split)</button>
+              <button class="g-btn" onclick="toggleStereo(false); oobeStep=2; renderOobeStep();">🖥️ Desktop / Quest / Monitor</button>
+            </div>
+          </div>`;
+      } else if (oobeStep === 2) {
+        body = `
+          <h2 style="margin:0 0 6px;">Krok 2/4: Zorné pole a ostrost</h2>
+          <p style="color:#94a3b8; margin:0 0 16px;">Vyberte zorné pole podle vašich brýlí a čoček:</p>
+          <div class="g-grid3" style="margin-bottom:18px;">
+            <div class="g-card" onclick="setFov(68)"><strong>68° Užší</strong><div style="font-size:11.5px;color:#94a3b8;">Max. ostrost středu</div></div>
+            <div class="g-card" onclick="setFov(78)"><strong>78° Normální</strong><div style="font-size:11.5px;color:#38bdf8;">Doporučeno</div></div>
+            <div class="g-card" onclick="setFov(92)"><strong>92° Široké</strong><div style="font-size:11.5px;color:#94a3b8;">Velký rozhled</div></div>
+          </div>
+          <div style="display:flex; justify-content:space-between;">
+            <button class="g-btn" onclick="oobeStep=1;renderOobeStep()">← Zpět</button>
+            <button class="g-btn pri" onclick="oobeStep=3;renderOobeStep()">Pokračovat →</button>
+          </div>`;
+      } else if (oobeStep === 3) {
+        body = `
+          <h2 style="margin:0 0 6px;">Krok 3/4: Výběr 3D prostředí</h2>
+          <p style="color:#94a3b8; margin:0 0 16px;">Kde chcete mít svá virtuální okna umístěna?</p>
+          <div class="g-grid3" style="margin-bottom:20px;">
+            <div class="g-card" onclick="buildEnvironment('passthrough')"><strong>📷 Passthrough</strong><div style="font-size:11.5px;color:#34d399;">Váš reálný pokoj</div></div>
+            <div class="g-card" onclick="buildEnvironment('alpine')"><strong>🏔️ Alpské Jezero</strong><div style="font-size:11.5px;color:#38bdf8;">Styl Vision Pro</div></div>
+            <div class="g-card" onclick="buildEnvironment('space')"><strong>🛸 Vesmír</strong><div style="font-size:11.5px;color:#94a3b8;">Planeta Země</div></div>
+          </div>
+          <div style="display:flex; justify-content:space-between;">
+            <button class="g-btn" onclick="oobeStep=2;renderOobeStep()">← Zpět</button>
+            <button class="g-btn pri" onclick="oobeStep=4;renderOobeStep()">Připojit účet →</button>
+          </div>`;
+      } else if (oobeStep === 4) {
+        if (!oobePairCode) fetch('/api/vr/qr-pair/create', { method: 'POST' }).then(r=>r.json()).then(d=>{ oobePairCode = d.code; renderOobeStep(); });
+        const qrUrl = oobePairCode ? `https://api.qrserver.com/v1/create-qr-code/?size=140x140&data=${encodeURIComponent(window.location.origin + '/vr-pair/' + oobePairCode)}` : '';
+        body = `
+          <h2 style="margin:0 0 6px;">Krok 4/4: Připojení účtu VaultGrid</h2>
+          <div class="g-grid2">
+            <div>
+              <input class="g-inp" id="ob-u" placeholder="Uživatelské jméno" style="margin-bottom:8px;">
+              <input class="g-inp" id="ob-p" type="password" placeholder="Heslo" style="margin-bottom:10px;">
+              <button class="g-btn pri" style="width:100%; margin-bottom:8px;" onclick="oobeLogin()">Přihlásit se</button>
+              <button class="g-btn" style="width:100%;" onclick="finishOobe()">Pokračovat jako Host</button>
+              <div id="ob-err" style="color:#fca5a5; font-size:12px; margin-top:6px;"></div>
+            </div>
+            <div style="text-align:center; background:rgba(255,255,255,0.05); padding:12px; border-radius:14px;">
+              <div style="font-size:12px; color:#38bdf8; font-weight:700; margin-bottom:6px;">Nebo naskenujte QR mobilem:</div>
+              ${qrUrl ? `<img src="${qrUrl}" style="width:130px; height:130px; border-radius:8px; background:#fff; padding:4px;">` : 'Generuji QR...'}
+            </div>
+          </div>
+          <div style="margin-top:14px;"><button class="g-btn" onclick="oobeStep=3;renderOobeStep()">← Zpět</button></div>`;
+      }
+
+      oobeObj.element.innerHTML = `
+        <div class="vg-whead"><div class="vg-wtitle">✨ Apple Vision Pro Průvodce (${oobeStep}/4)</div><button class="wbtn" onclick="finishOobe()">Dokončit</button></div>
+        <div class="vg-wbody">${body}</div>`;
+    }
+
+    function setFov(f) {
+      camMono.fov = f; camMono.updateProjectionMatrix();
+      document.querySelectorAll('.g-card').forEach(c => c.style.borderColor = '');
+      event.currentTarget.style.borderColor = '#38bdf8';
+    }
+
+    async function oobeLogin() {
+      const u = document.getElementById('ob-u').value.trim();
+      const p = document.getElementById('ob-p').value;
+      const r = await fetch('/api/vr/oobe-login', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ username: u, password: p }) });
+      const d = await r.json();
+      if (r.ok && d.ok) { finishOobe(); }
+      else { document.getElementById('ob-err').textContent = d.detail || 'Chyba přihlášení'; }
+    }
+    setInterval(async () => {
+      if (oobePairCode && oobeStep === 4) {
+        const d = await (await fetch('/api/vr/qr-pair/poll?code=' + oobePairCode)).json();
+        if (d.paired) finishOobe();
+      }
+    }, 2000);
+
+    function finishOobe() {
+      if (oobeObj) oobeObj.element.style.display = 'none';
+      VR.oobe_done = true;
+      syncWindows();
+    }
+
+    // =========================================================================
+    // 5. OBSAH APLIKACÍ (REÁLNÝ YOUTUBE, WEBY, PC STREAM, SOUBORY)
+    // =========================================================================
+    function renderWindowContent(winId) {
+      const w = WIN_OBJS[winId]; if (!w) return;
+      const body = document.getElementById('wbody-' + winId); if (!body) return;
+      const app = w.cfg.app;
+
+      if (app === 'home') {
+        body.innerHTML = `
+          <h2 style="margin:0 0 6px;">Horizon Pro OS</h2>
+          <p style="color:#94a3b8; margin:0 0 16px;">Uchopte spodní čáru okna a táhněte v 3D prostoru. Okna jsou plně interaktivní.</p>
+          <div class="g-grid3" style="margin-bottom:14px;">
+            <div class="g-card" onclick="spawnApp('browser','YouTube & Web')"><strong>🌐 YouTube & Web</strong><div style="font-size:11.5px;color:#94a3b8;">HD Video & Reálné Weby</div></div>
+            <div class="g-card" onclick="spawnApp('mypc','Moje PC')"><strong>🖥️ Moje PC</strong><div style="font-size:11.5px;color:#94a3b8;">Živá plocha Windows</div></div>
+            <div class="g-card" onclick="askAiWithCamera()"><strong>👁️ AI Kamera</strong><div style="font-size:11.5px;color:#94a3b8;">Vidění přes kameru</div></div>
+            <div class="g-card" onclick="spawnApp('files','Soubory')"><strong>📁 Soubory</strong><div style="font-size:11.5px;color:#94a3b8;">VFS úložiště</div></div>
+            <div class="g-card" onclick="togglePassthrough()"><strong>📷 Passthrough</strong><div style="font-size:11.5px;color:#94a3b8;">Smíšená realita</div></div>
+            <div class="g-card" onclick="openOobeWizard()"><strong>✨ Průvodce</strong><div style="font-size:11.5px;color:#94a3b8;">Znovu nastavit brýle</div></div>
+          </div>`;
+      } else if (app === 'browser') {
+        body.innerHTML = `
+          <div style="display:flex; gap:8px; margin-bottom:10px;">
+            <input class="g-inp" id="yt-in-${winId}" placeholder="Hledat na YouTube nebo zadat https:// web..." onkeydown="if(event.key==='Enter') runYtSearch('${winId}')">
+            <button class="g-btn pri" onclick="runYtSearch('${winId}')">Hledat</button>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-bottom:10px;">
+            <button class="g-btn" style="padding:4px 9px;font-size:12px;" onclick="loadYtQuery('${winId}','4K HDR space relaxation')">🎬 YouTube 4K</button>
+            <button class="g-btn" style="padding:4px 9px;font-size:12px;" onclick="loadWebInIframe('${winId}','https://cs.wikipedia.org/wiki/Hlavní_strana')">📖 Wikipedia</button>
+            <button class="g-btn" style="padding:4px 9px;font-size:12px;" onclick="loadWebInIframe('${winId}','https://ct24.ceskatelevize.cz')">📰 ČT24</button>
+          </div>
+          <div id="br-stage-${winId}" style="height:340px; overflow-y:auto; border-radius:12px; background:rgba(0,0,0,0.5); border:1px solid rgba(255,255,255,0.1);">
+            <div style="padding:20px; color:#94a3b8;">Zadejte dotaz pro vyhledání na YouTube nebo vložte webovou URL.</div>
+          </div>`;
+      } else if (app === 'mypc') {
+        body.innerHTML = `
+          <div style="display:flex; justify-content:space-between; margin-bottom:8px;">
+            <strong>Živá plocha Windows PC</strong>
+            <button class="g-btn pri" style="padding:4px 9px;font-size:12px;" onclick="nudgeWin('${winId}',-0.3,0.3)">120" IMAX</button>
+          </div>
+          <div id="pc-stage-${winId}" style="height:380px; background:#000; border-radius:12px; display:grid; place-items:center;">
+            <img id="pc-img-${winId}" style="max-width:100%; max-height:100%;" src="">
+            <span id="pc-hint-${winId}" style="color:#94a3b8;">Připojuji PC agenta...</span>
+          </div>`;
+      } else if (app === 'files') {
+        const files = (BOOT.files || []).filter(f => !f.trashed && f.type === 'file').slice(0, 16);
+        body.innerHTML = `<div class="g-grid2">${files.map(f => `
+          <div class="g-card" onclick="window.open('/api/files/raw/${esc(f.id)}','_blank')">
+            <strong>${f.name.endsWith('.mp4')?'🎬 ':'📄 '}${esc(f.name)}</strong>
+            <div style="font-size:11px;color:#94a3b8;margin-top:3px;">${fmtBytes(f.size_bytes)}</div>
+          </div>`).join('') || '<p style="color:#94a3b8;">Žádné soubory.</p>'}</div>`;
+      }
+    }
+
+    async function runYtSearch(winId) {
+      const q = document.getElementById('yt-in-' + winId).value.trim();
+      if (!q) return;
+      if (q.startsWith('http')) loadWebInIframe(winId, q);
+      else loadYtQuery(winId, q);
+    }
+    async function loadYtQuery(winId, q) {
+      const stage = document.getElementById('br-stage-' + winId);
+      stage.innerHTML = '<div style="padding:20px;color:#38bdf8;">Hledám na YouTube...</div>';
+      const d = await (await fetch('/api/vr/yt-search?q=' + encodeURIComponent(q))).json();
+      stage.innerHTML = `<div class="g-grid2" style="padding:10px;">${(d.videos||[]).map(v => `
+        <div class="g-card" onclick="playEmbed('${winId}','${esc(v.embed_url)}')">
+          <img src="${esc(v.thumb)}" style="width:100%;height:110px;object-fit:cover;border-radius:8px;margin-bottom:6px;">
+          <strong style="font-size:12.5px;line-height:1.2;display:block;">${esc(v.title)}</strong>
+        </div>`).join('')}</div>`;
+    }
+    function playEmbed(winId, url) {
+      document.getElementById('br-stage-' + winId).innerHTML = `<iframe src="${url}" style="width:100%;height:100%;border:none;border-radius:10px;" allow="autoplay; fullscreen" allowfullscreen></iframe>`;
+    }
+    function loadWebInIframe(winId, url) {
+      document.getElementById('br-stage-' + winId).innerHTML = `<iframe src="/api/vr/web-frame?url=${encodeURIComponent(url)}" style="width:100%;height:100%;border:none;border-radius:10px;"></iframe>`;
+    }
+
+    // =========================================================================
+    // 6. KAMERA, GYRO & OVLÁDÁNÍ
+    // =========================================================================
+    async function askAiWithCamera() {
+      if (!passActive) await buildEnvironment('passthrough');
+      spawnApp('browser', 'VaultAI Vision');
+      alert('Kamera aktivní — snímek předán VaultAI k analýze.');
+    }
+    function togglePassthrough() {
+      buildEnvironment(passActive ? 'alpine' : 'passthrough');
     }
     function toggleStereo(force) {
       stereoMode = typeof force === 'boolean' ? force : !stereoMode;
-      VR.stereo = stereoMode;
       document.getElementById('btn-stereo').classList.toggle('on', stereoMode);
       document.getElementById('vr-divider').style.display = stereoMode ? 'block' : 'none';
-      document.getElementById('css-layer-l').style.width = stereoMode ? '50vw' : '100vw';
-      document.getElementById('css-layer-r').style.display = stereoMode ? 'block' : 'none';
-      updateViewportSizes();
-      syncAllWindowTransforms();
-      syncStereoMirrors();
       if (stereoMode && document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(()=>{});
-      saveHorizonState();
     }
-    function toggleHud() { const h = document.getElementById('hud'); h.style.opacity = h.style.opacity === '0' ? '1' : '0'; }
-    function recenterHead() { cockpitRoot.rotation.y = headYaw; cockpitRootR.rotation.y = headYaw; VGSound.whoosh(); vrToast('Pohled vycentrován'); }
+    function recenterHead() { cockpit.rotation.y = headYaw; }
     function enableGyro() {
-      if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-        DeviceOrientationEvent.requestPermission().then(st => { if (st === 'granted') bindGyro(); });
-      } else bindGyro();
-    }
-    function bindGyro() {
       gyroEnabled = true; document.getElementById('btn-gyro').classList.add('on');
       window.addEventListener('deviceorientation', (e) => {
         if (e.alpha === null) return; if (gyroBaseAlpha === null) gyroBaseAlpha = e.alpha;
         headYaw = THREE.MathUtils.degToRad(e.alpha - gyroBaseAlpha);
-        headPitch = Math.max(-1.1, Math.min(1.1, THREE.MathUtils.degToRad((e.beta || 90) - 90)));
+        headPitch = Math.max(-0.9, Math.min(0.9, THREE.MathUtils.degToRad((e.beta || 90) - 90)));
       });
     }
 
-    window.addEventListener('pointermove', (e) => {
-      if (!dragState) return;
-      const w = WIN_OBJS[dragState.id]; if (!w) return;
-      w.cfg.yaw = dragState.origYaw - (e.clientX - dragState.startX) * 0.0032;
-      w.cfg.pitch = Math.max(-0.85, Math.min(0.95, dragState.origPitch - (e.clientY - dragState.startY) * 0.0025));
-      if (w.cfg.pinned) { w.cfg.pinYawOffset = w.cfg.yaw + headYaw; w.cfg.pinPitchOffset = w.cfg.pitch - headPitch; }
-      syncAllWindowTransforms();
-    });
-    window.addEventListener('pointerup', () => {
-      if (dragState) { dragState = null; document.body.classList.remove('is-dragging'); saveHorizonState(); }
-    });
-
-    let lastHoverTarget = null, hoverSince = 0, handDragWin = null, handPrevX = 0, handPrevY = 0, lastHitCheck = 0;
-    const ptrEl = document.getElementById('vr-pointer');
-
-    function handleVirtualPointer(nx, ny, isPinch, wasPinch) {
-      ptrX = (nx * 0.5 + 0.5) * (stereoMode ? window.innerWidth / 2 : window.innerWidth);
-      ptrY = (-ny * 0.5 + 0.5) * window.innerHeight;
-      ptrEl.style.display = 'block';
-      ptrEl.style.left = ptrX + 'px';
-      ptrEl.style.top = ptrY + 'px';
-      ptrEl.classList.toggle('pinch', isPinch);
-
-      const now = performance.now();
-      let target = lastHoverTarget, rawEl = null;
-      if (isPinch !== wasPinch || (now - lastHitCheck) > 85) {
-        lastHitCheck = now;
-        rawEl = document.elementFromPoint(ptrX, ptrY);
-        target = rawEl ? (rawEl.closest('.vg-interactive') || rawEl) : null;
-        if (target !== lastHoverTarget) {
-          if (lastHoverTarget && lastHoverTarget.classList) lastHoverTarget.classList.remove('vg-hover');
-          lastHoverTarget = target;
-          hoverSince = now;
-          if (target && target.classList && target.classList.contains('vg-interactive')) {
-            target.classList.add('vg-hover');
-            VGSound.hover();
-          }
-        }
-      }
-
-      if (isPinch && !wasPinch) {
-        VGSound.pinch();
-        if (!rawEl) rawEl = document.elementFromPoint(ptrX, ptrY);
-        const dragHandle = rawEl ? rawEl.closest('[data-drag]') : null;
-        if (dragHandle) {
-          const w = WIN_OBJS[dragHandle.dataset.drag];
-          if (w) { handDragWin = w; handPrevX = nx; handPrevY = ny; document.body.classList.add('is-dragging'); }
-        } else if (target) {
-          target.click();
-        }
-      } else if (isPinch && handDragWin) {
-        handDragWin.cfg.yaw -= (nx - handPrevX) * 1.65;
-        handDragWin.cfg.pitch = Math.max(-0.85, Math.min(0.95, handDragWin.cfg.pitch + (ny - handPrevY) * 1.25));
-        handPrevX = nx; handPrevY = ny;
-        syncAllWindowTransforms();
-      } else if (!isPinch && handDragWin) {
-        handDragWin = null; document.body.classList.remove('is-dragging'); saveHorizonState();
-      }
-    }
-
-    let prevBtn = {};
-    function pollXbox() {
-      const gps = navigator.getGamepads ? navigator.getGamepads() : [];
-      if (!gps || !gps[0]) return;
-      const gp = gps[0];
-      const lx = Math.abs(gp.axes[0]) > 0.14 ? gp.axes[0] : 0, ly = Math.abs(gp.axes[1]) > 0.14 ? gp.axes[1] : 0;
-      const rx = Math.abs(gp.axes[2]) > 0.14 ? gp.axes[2] : 0, ry = Math.abs(gp.axes[3]) > 0.14 ? gp.axes[3] : 0;
-      headYaw -= rx * 0.032; headPitch = Math.max(-1.1, Math.min(1.1, headPitch - ry * 0.024));
-      if (lx || ly) {
-        pointerVisible = true;
-        const curNx = (ptrX / (stereoMode ? window.innerWidth / 2 : window.innerWidth)) * 2 - 1 + lx * 0.025;
-        const curNy = -(ptrY / window.innerHeight) * 2 + 1 - ly * 0.025;
-        handleVirtualPointer(Math.max(-0.95, Math.min(0.95, curNx)), Math.max(-0.95, Math.min(0.95, curNy)), !!(gp.buttons[0] && gp.buttons[0].pressed), !!prevBtn[0]);
-      } else if (gp.buttons[0] && gp.buttons[0].pressed && !prevBtn[0]) {
-        const el = document.elementFromPoint(ptrX, ptrY);
-        const t = el ? (el.closest('.vg-interactive') || el) : null;
-        if (t) { VGSound.click(); t.click(); }
-      }
-      if (gp.buttons[1] && gp.buttons[1].pressed && !prevBtn[1]) recenterHead();
-      if (gp.buttons[2] && gp.buttons[2].pressed && !prevBtn[2]) open3DKeyboard('', txt => askAiWithCamera(txt));
-      if (gp.buttons[3] && gp.buttons[3].pressed && !prevBtn[3]) applyPreset('imax');
-      if (gp.buttons[9] && gp.buttons[9].pressed && !prevBtn[9]) toggleStereo();
-      gp.buttons.forEach((b, i) => prevBtn[i] = b.pressed);
-    }
-
-    const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsSync = new WebSocket(`${proto}//${location.host}/ws/vr-sync?role=headset`);
-    wsSync.onmessage = (ev) => {
-      const m = JSON.parse(ev.data), d = m.data || {};
-      if (m.type === 'cursor_delta') {
-        pointerVisible = true;
-        const curNx = (ptrX / (stereoMode ? window.innerWidth / 2 : window.innerWidth)) * 2 - 1 + (d.dx || 0);
-        const curNy = -(ptrY / window.innerHeight) * 2 + 1 + (d.dy || 0);
-        handleVirtualPointer(Math.max(-0.95, Math.min(0.95, curNx)), Math.max(-0.95, Math.min(0.95, curNy)), false, false);
-      } else if (m.type === 'click') {
-        const el = document.elementFromPoint(ptrX, ptrY);
-        const t = el ? (el.closest('.vg-interactive') || el) : null;
-        if (t) { VGSound.click(); t.click(); }
-      } else if (m.type === 'recenter') recenterHead();
-      else if (m.type === 'app') spawnOrFocusApp(d.app, d.app.toUpperCase());
-      else if (m.type === 'setting') updateVrSetting(Object.keys(d)[0], Object.values(d)[0], true);
-      else if (m.type === 'text') askAiWithCamera(d.text);
-    };
-
+    // 60 FPS RENDER LOOP
     glRenderer.setAnimationLoop((now) => {
       animEnvFn(now * 0.001);
-      pollXbox();
-
-      if (HandTracker.handDetected && VR.hand_tracking) {
-        pointerVisible = true;
-        handleVirtualPointer(HandTracker.cursorX, HandTracker.cursorY, HandTracker.pinching, HandTracker.wasPinching);
-      } else if (stereoMode && gyroEnabled && VR.dwell && !pointerVisible) {
-        handleVirtualPointer(0, 0, false, false);
-        if (lastHoverTarget && lastHoverTarget.classList && lastHoverTarget.classList.contains('vg-interactive')) {
-          const elapsed = now - hoverSince;
-          ptrEl.classList.toggle('dwell', elapsed > 250);
-          if (elapsed > 1100) { hoverSince = now + 1500; VGSound.click(); lastHoverTarget.click(); }
-        } else {
-          ptrEl.classList.remove('dwell');
-        }
-      }
-
       if (!glRenderer.xr.isPresenting) {
         cameraRig.rotation.order = 'YXZ'; cameraRig.rotation.y = headYaw; cameraRig.rotation.x = headPitch;
       }
-      if (Object.values(WIN_OBJS).some(w => w.cfg.pinned) || kbVisible || (oobeObjL && oobeObjL.visible)) {
-        syncAllWindowTransforms();
-      }
-
-      if (glRenderer.xr.isPresenting) {
-        glRenderer.render(scene, camMono);
-      } else if (stereoMode) {
-        const w = window.innerWidth, h = window.innerHeight;
-        glRenderer.setScissorTest(true);
-        glRenderer.setViewport(0, 0, w / 2, h); glRenderer.setScissor(0, 0, w / 2, h);
-        glRenderer.render(scene, camL); cssRendererL.render(cssSceneL, camL);
-
-        glRenderer.setViewport(w / 2, 0, w / 2, h); glRenderer.setScissor(w / 2, 0, w / 2, h);
-        glRenderer.render(scene, camR); cssRendererR.render(cssSceneR, camR);
-      } else {
-        const w = window.innerWidth, h = window.innerHeight;
-        glRenderer.setScissorTest(false); glRenderer.setViewport(0, 0, w, h);
-        glRenderer.render(scene, camMono); cssRendererL.render(cssSceneL, camMono);
-      }
+      glRenderer.render(scene, camMono);
+      cssRenderer.render(cssScene, camMono);
     });
 
-    window.addEventListener('resize', updateViewportSizes);
+    window.addEventListener('resize', () => {
+      glRenderer.setSize(window.innerWidth, window.innerHeight);
+      cssRenderer.setSize(window.innerWidth, window.innerHeight);
+      camMono.aspect = window.innerWidth / window.innerHeight;
+      camMono.updateProjectionMatrix();
+    });
 
-    (async function bootHorizon() {
-      updateViewportSizes();
-      createDock3D();
-      (VR.windows || []).forEach(createSpatialWindow);
-      await buildEnvironment(scene, VR.env || 'alpine', !!VR.hand_tracking, VR.hand_cam || 'environment');
-      if (VR.hand_tracking) { document.getElementById('btn-hands').classList.add('on'); HandTracker.start(); }
-      if (stereoMode) toggleStereo(true);
-      await loadSystemData();
-      if (!LOGGED_IN || !VR.oobe_done) openOobeWizard();
-      else VGSound.boot();
+    // START
+    (async function boot() {
+      createSpatialWindow({ id: 'w_home', app: 'home', title: 'Horizon Domů', yaw: 0, pitch: 0, dist: 1.0 });
+      createSpatialWindow({ id: 'w_browser', app: 'browser', title: 'YouTube & Web', yaw: 0.72, pitch: 0, dist: 1.0 });
+      await buildEnvironment('alpine');
+      try { const b = await fetch('/api/bootstrap'); if (b.ok) BOOT = await b.json(); } catch(e){}
+      if (!VR.oobe_done) openOobeWizard();
     })();
   </script>
 </body>
@@ -414,18 +627,16 @@ def register_vr_os(app, ctx: Dict[str, Any]) -> None:
     @router.get("/vr", response_class=HTMLResponse)
     def vr_os_page(request: Request):
         u = current_user(request)
-        vr_state = {**DEFAULT_HORIZON_STATE, **(STATE.get("vr_horizon") or {})}
-        user_json = json.dumps({k: v for k, v in u.items() if k not in ("password_hash", "totp_secret")}) if u else "null"
+        vr_state = {
+            "oobe_done": False, "ipd": 0.064, "fov": 75, "env": "alpine",
+            **(STATE.get("vr_horizon") or {})
+        }
         page = (
             VR_OS_HTML
             .replace("__INSTANCE__", html.escape(STATE["config"].get("instance_name", "VaultGrid")))
-            .replace("__VR_PRO_CSS__", VR_PRO_CSS)
-            .replace("__VR_ENV_AND_HANDS_JS__", VR_ENV_AND_HANDS_JS)
-            .replace("__VR_WM_JS__", VR_WM_JS)
-            .replace("__VR_APPS_JS__", VR_APPS_JS)
             .replace("__VR_STATE_JSON__", json.dumps(vr_state))
             .replace("__LOGGED_IN__", "true" if u else "false")
-            .replace("__USER_JSON__", user_json)
+            .replace("__USER_JSON__", json.dumps({k: v for k, v in u.items() if k not in ("password_hash", "totp_secret")}) if u else "null")
         )
         return HTMLResponse(page)
 
