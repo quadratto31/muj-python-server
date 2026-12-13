@@ -82,6 +82,9 @@ VR_OS_HTML = r"""<!DOCTYPE html>
       camMono.aspect = w / h; camMono.updateProjectionMatrix();
       camL.aspect = (w / 2) / h; camL.updateProjectionMatrix();
       camR.aspect = (w / 2) / h; camR.updateProjectionMatrix();
+      cssCamMono.aspect = w / h; cssCamMono.updateProjectionMatrix();
+      cssCamL.aspect = (w / 2) / h; cssCamL.updateProjectionMatrix();
+      cssCamR.aspect = (w / 2) / h; cssCamR.updateProjectionMatrix();
       cssRendererL.setSize(stereoMode ? w / 2 : w, h);
       cssRendererR.setSize(w / 2, h);
     }
