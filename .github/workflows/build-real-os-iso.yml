@@ -1,0 +1,49 @@
+name: Build Bootable VaultGrid PC OS (.ISO)
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build-iso:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Install ISO Building Tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y live-build debootstrap squashfs-tools xorriso isolinux
+
+      - name: Configure and Build Debian Live ISO
+        run: |
+          mkdir -p iso_build && cd iso_build
+          lb config \
+            --distribution bookworm \
+            --architectures amd64 \
+            --archive-areas "main contrib non-free non-free-firmware" \
+            --bootloader syslinux \
+            --system live \
+            --image-name "VaultGrid-OS-x86_64"
+
+          # Přidání potřebných balíčků: Kernel, Xorg, Chromium, NetworkManager, Wine
+          mkdir -p config/package-lists
+          echo "linux-image-amd64 linux-headers-amd64 live-boot systemd-sysv network-manager xserver-xorg x11-xserver-utils openbox chromium wine64 docker.io python3-pip python3-fastapi python3-uvicorn" > config/package-lists/vaultgrid.list.chroot
+
+          # Přidání našeho hardware démona do systému
+          mkdir -p config/includes.chroot/usr/local/bin
+          cp ../os_distro/vaultgrid-osd.py config/includes.chroot/usr/local/bin/vaultgrid-osd.py
+          chmod +x config/includes.chroot/usr/local/bin/vaultgrid-osd.py
+
+          # Sestavení bootovatelného ISO (vyžaduje sudo)
+          sudo lb build
+
+          # Přesun výsledku
+          mkdir -p ../dist
+          sudo mv live-image-amd64.hybrid.iso ../dist/VaultGrid-OS-x86_64.iso
+
+      - name: Upload ISO Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VaultGrid-PC-OS-ISO
+          path: dist/VaultGrid-OS-x86_64.iso
