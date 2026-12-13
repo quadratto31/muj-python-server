@@ -98,22 +98,24 @@ let dockObjL = null, dockObjR = null;
 let kbObjL = null, kbObjR = null, kbVisible = false, kbText = '', kbCallback = null;
 let oobeObjL = null, oobeObjR = null, oobeStep = 1, oobePairCode = '';
 
-function placeObjInSphere(obj, yaw, pitch, dist, scale, baseScale = 0.0031) {
+function placeObjInSphere(obj, yaw, pitch, dist, scale) {
+  const D = dist * CSS_UNIT;
   const cp = Math.cos(pitch);
   obj.position.set(
-    -Math.sin(yaw) * cp * dist,
-    1.65 + Math.sin(pitch) * dist,
-    -Math.cos(yaw) * cp * dist
+    -Math.sin(yaw) * cp * D,
+    1.65 * CSS_UNIT + Math.sin(pitch) * D,
+    -Math.cos(yaw) * cp * D
   );
-  obj.lookAt(0, 1.65, 0);
-  const s = baseScale * (scale || 1.0);
+  obj.lookAt(0, 1.65 * CSS_UNIT, 0);
+  const s = scale || 1.0;
   obj.scale.set(s, s, s);
 }
 
 function syncAllWindowTransforms() {
+  const oobeOpen = !!(oobeObjL && oobeObjL.visible);
   Object.values(WIN_OBJS).forEach(w => {
     w.el.classList.toggle('active-win', w.cfg.id === activeWinId);
-    if (w.cfg.minimized) {
+    if (w.cfg.minimized || oobeOpen) {
       w.objL.visible = false; w.objR.visible = false;
       return;
     }
@@ -126,7 +128,7 @@ function syncAllWindowTransforms() {
   });
 
   if (dockObjL && dockObjR) {
-    dockObjL.visible = true; dockObjR.visible = stereoMode;
+    dockObjL.visible = !oobeOpen; dockObjR.visible = !oobeOpen && stereoMode;
     placeObjInSphere(dockObjL, -headYaw, Math.max(-0.55, headPitch - 0.44), 2.55, 0.85);
     placeObjInSphere(dockObjR, -headYaw, Math.max(-0.55, headPitch - 0.44), 2.55, 0.85);
   }
@@ -143,7 +145,6 @@ function syncAllWindowTransforms() {
     placeObjInSphere(oobeObjR, -headYaw, headPitch, 2.75, 1.0);
   }
 }
-
 function syncStereoMirrors() {
   if (!stereoMode) return;
   Object.values(WIN_OBJS).forEach(w => {
