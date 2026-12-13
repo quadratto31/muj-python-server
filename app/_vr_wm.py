@@ -449,6 +449,7 @@ function renderOobeStep() {
     <div class="vg-whead"><div class="vg-wtitle">✨ Apple Vision Pro Průvodce (Krok ${oobeStep}/5)</div><button class="wbtn vg-interactive" onclick="finishOobe()">Dokončit</button></div>
     <div class="vg-wbody">${body}</div>`;
   if (stereoMode) syncStereoMirrors();
+  syncAllWindowTransforms()
 }
 
 async function oobeLogin() {
