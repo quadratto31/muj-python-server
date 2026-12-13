@@ -322,7 +322,6 @@ function render3DKeyboard() {
       <div class="mono" style="padding:10px 14px;border-radius:11px;background:rgba(0,0,0,0.55);border:1px solid #38bdf8;margin-bottom:10px;font-size:16px;min-height:42px;">${esc(kbText)}<span style="color:#38bdf8;">|</span></div>
       ${rowsHtml}
     </div>`;
-  if (stereoMode) syncStereoMirrors();
 }
 function kbType(ch) { VGSound.click(); kbText += ch; render3DKeyboard(); }
 function kbBack() { VGSound.click(); kbText = kbText.slice(0, -1); render3DKeyboard(); }
