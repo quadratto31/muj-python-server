@@ -28,6 +28,7 @@ cssRendererR.setSize(window.innerWidth / 2, window.innerHeight);
 document.getElementById('css-layer-l').appendChild(cssRendererL.domElement);
 document.getElementById('css-layer-r').appendChild(cssRendererR.domElement);
 
+const CSS_UNIT = 320;
 const cameraRig = new THREE.Group();
 cameraRig.position.set(0, 1.65, 0);
 scene.add(cameraRig);
@@ -40,9 +41,21 @@ camL.position.x = -(VR.ipd || 0.064) / 2;
 camR.position.x = (VR.ipd || 0.064) / 2;
 cameraRig.add(camMono, camL, camR);
 
+// Ostrá 1:1 kamera pro CSS3D (žádné scale 0.0031 -> ostré písmo a funkční klikání!)
+const cssCameraRig = new THREE.Group();
+cssCameraRig.position.set(0, 1.65 * CSS_UNIT, 0);
+const cssCamMono = new THREE.PerspectiveCamera(VR.fov || 78, window.innerWidth / window.innerHeight, 10, 80000);
+const cssCamL = new THREE.PerspectiveCamera(VR.fov || 78, (window.innerWidth / 2) / window.innerHeight, 10, 80000);
+const cssCamR = new THREE.PerspectiveCamera(VR.fov || 78, (window.innerWidth / 2) / window.innerHeight, 10, 80000);
+cssCamL.position.x = -((VR.ipd || 0.064) / 2) * CSS_UNIT;
+cssCamR.position.x = ((VR.ipd || 0.064) / 2) * CSS_UNIT;
+cssCameraRig.add(cssCamMono, cssCamL, cssCamR);
+cssSceneL.add(cssCameraRig);
+
 const cockpitRoot = new THREE.Group();
 cssSceneL.add(cockpitRoot);
 const cockpitRootR = new THREE.Group();
+cssSceneR.add(cockpitRootR);
 cssSceneR.add(cockpitRootR);
 
 let stereoMode = !!VR.stereo;
