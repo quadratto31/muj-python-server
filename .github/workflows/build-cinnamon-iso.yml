@@ -1,0 +1,68 @@
+name: Build Bootable VaultGrid OS ISO (Cinnamon)
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-cinnamon-iso:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Repository
+        uses: actions/checkout@v4
+
+      - name: Free Disk Space on GitHub Runner
+        run: |
+          sudo rm -rf /usr/share/dotnet
+          sudo rm -rf /usr/local/lib/android
+          sudo rm -rf /opt/ghc
+          sudo rm -rf "/usr/local/share/boost"
+          sudo docker image prune --all --force
+
+      - name: Install ISO Building Dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            live-build \
+            debootstrap \
+            squashfs-tools \
+            xorriso \
+            isolinux \
+            syslinux-common
+
+      - name: Make Build Script Executable
+        run: |
+          chmod +x os_distro/build-vaultgrid-iso.sh
+
+      - name: Build VaultGrid-OS-Cinnamon-x86_64.iso
+        run: |
+          ./os_distro/build-vaultgrid-iso.sh
+
+      - name: Upload ISO Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: VaultGrid-OS-Cinnamon-ISO
+          path: dist/VaultGrid-OS-Cinnamon-x86_64.iso
+
+      - name: Publish Official GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: os-cinnamon-latest
+          name: VaultGrid OS Cinnamon Edition (Official Bootable ISO)
+          body: |
+            ## VaultGrid OS Cinnamon Edition (x86_64)
+            - **Báze:** Debian 12 Bookworm + Linux Kernel 6.8+
+            - **Plocha:** Cinnamon 6.0 Desktop (Modern Dark/Cyan VaultGrid Theme)
+            - **Integrovaný hardware:** Wi-Fi (Intel/Realtek/Atheros), Bluetooth BlueZ, PipeWire Audio
+            - **Výkon & Kompatibilita:** Wine64/Proton (.EXE spouštěč), Docker Engine, Systemd Daemon
+            - **Nativní aplikace:** VaultGrid Control Center (GTK3), VFS Disk V:\
+            
+            ### Jak nainstalovat na flashku:
+            1. Stáhněte soubor `VaultGrid-OS-Cinnamon-x86_64.iso`.
+            2. Otevřete program **Rufus** nebo **BalenaEtcher**.
+            3. Vyberte stažené ISO a vaši USB flashku -> klikněte **Start**.
+            4. Nabootujte libovolné PC/notebook s klávesou F12 nebo F11!
+          files: |
+            dist/VaultGrid-OS-Cinnamon-x86_64.iso
