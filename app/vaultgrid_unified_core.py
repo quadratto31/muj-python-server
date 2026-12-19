@@ -4,10 +4,11 @@ import json
 import uuid
 import html
 import time
+import inspect
 import urllib.parse
 from typing import Dict, Any
-from fastapi import APIRouter, Request, Response, HTTPException
-from fastapi.responses import PlainTextResponse
+from fastapi import APIRouter, Request, HTTPException
+from fastapi.responses import HTMLResponse, PlainTextResponse
 
 # ==============================================================================
 # 1. LIQUID GLASS 3.0 DESIGN SYSTEM (CSS)
@@ -132,7 +133,6 @@ function initVaultGridV3UI() {
   try {
     function _esc(s) { return String(s ?? '').replace(/[&<>"']/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 
-    // 1. ČISTÝ TOPBAR (OMNIBAR + REŽIMY + SKRYTÉ #ui-user-pill PRO KOMPATIBILITU)
     var topbar = document.querySelector('.topbar');
     if (topbar) {
       topbar.innerHTML =
@@ -155,7 +155,6 @@ function initVaultGridV3UI() {
         '</div>';
     }
 
-    // 2. PŘEBUDUJE LEVÉ MENU NA 5 PŘEHLEDNÝCH HUBŮ + HORNÍ SUBTABS
     var HUBS = [
       {
         id: 'home', icon: '🏠', label: 'Přehled & Produkty',
@@ -279,7 +278,6 @@ function initVaultGridV3UI() {
     };
     renderV3Subtabs('home', 'dashboard');
 
-    // 3. PRODUKTOVÝ LAUNCHPAD & VAULTGRID CORE LICENCE NA DASHBOARD
     var dash = document.getElementById('v-dashboard');
     if (dash && !document.getElementById('vg-empire-suite')) {
       var suite = document.createElement('div');
@@ -340,7 +338,6 @@ function initVaultGridV3UI() {
       else toast(d.detail || 'Neplatný klíč', true);
     };
 
-    // 4. OMNIBAR (Ctrl + K)
     var overlay = document.getElementById('vg-omnibar-overlay');
     var input = document.getElementById('vg-omni-input');
     var results = document.getElementById('vg-omni-results');
@@ -416,7 +413,7 @@ echo "✅ VaultGrid Core připraven pro uzel ${NODE_ID}."
 
 
 # ==============================================================================
-# 4. REGISTRACE ROUTERU & API
+# 4. REGISTRACE ROUTERU & PŘÍMÉ NAPOJENÍ NA '/' (BEZ MIDDLEWARE KONFLIKTŮ)
 # ==============================================================================
 def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
     router = APIRouter()
@@ -427,19 +424,27 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
     add_audit = ctx["add_audit"]
     now_iso = ctx["now_iso"]
 
-    @app.middleware("http")
-    async def vg_unified_v3_middleware(request: Request, call_next):
-        response = await call_next(request)
-        if request.url.path == "/" and response.status_code == 200 and "text/html" in (response.headers.get("content-type") or ""):
-            body = b"".join([chunk async for chunk in response.body_iterator])
-            txt = body.decode("utf-8", errors="ignore")
-            if "vg-unified-v3" not in txt and "</head>" in txt:
-                txt = txt.replace("</head>", UNIFIED_V3_CSS + "\n</head>", 1)
-            if "vg-omnibar-overlay" not in txt and "</body>" in txt:
-                txt = txt.replace("</body>", UNIFIED_V3_SCRIPT + "\n</body>", 1)
-            headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
-            return Response(content=txt.encode("utf-8"), status_code=response.status_code, headers=headers, media_type="text/html")
-        return response
+    orig_index = None
+    for idx, r in enumerate(list(app.router.routes)):
+        if getattr(r, "path", None) == "/" and "GET" in (getattr(r, "methods", set()) or set()):
+            orig_index = r.endpoint
+            app.router.routes.pop(idx)
+            break
+
+    @app.get("/", response_class=HTMLResponse)
+    async def unified_index_route(request: Request):
+        if not orig_index:
+            return HTMLResponse("Missing root handler", status_code=500)
+        resp = await orig_index(request) if inspect.iscoroutinefunction(orig_index) else orig_index(request)
+        if getattr(resp, "status_code", 200) == 200 and isinstance(resp, HTMLResponse):
+            txt = resp.body.decode("utf-8", errors="ignore")
+            if 'class="topbar"' in txt or 'class="panel topbar"' in txt:
+                if "vg-unified-v3" not in txt and "</head>" in txt:
+                    txt = txt.replace("</head>", UNIFIED_V3_CSS + "\n</head>", 1)
+                if "vg-omnibar-overlay" not in txt and "</body>" in txt:
+                    txt = txt.replace("</body>", UNIFIED_V3_SCRIPT + "\n</body>", 1)
+                return HTMLResponse(txt)
+        return resp
 
     @router.get("/api/unified/omni-search")
     def omni_search(request: Request, q: str = ""):
