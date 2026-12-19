@@ -1,283 +1,512 @@
+import os
+import re
 import json
 import uuid
 import html
-from typing import Dict, Any, List
-from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect, HTTPException
-from fastapi.responses import HTMLResponse, RedirectResponse
+import time
+import urllib.parse
+from typing import Dict, Any
+from fastapi import APIRouter, Request, Response, HTTPException
+from fastapi.responses import PlainTextResponse
 
-MEET_ROOMS: Dict[str, List[Dict[str, Any]]] = {}
+UNIFIED_V3_CSS = r"""
+<style id="vg-unified-v3">
+  :root { --vg-accent: #38bdf8; --vg-accent2: #6366f1; }
+  body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important; }
+  .app-layout { grid-template-columns: 256px 1fr !important; }
+  @media (max-width: 980px) { .app-layout { grid-template-columns: 1fr !important; } }
 
-MEET_HTML = r"""<!DOCTYPE html>
-<html lang="cs">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>__INSTANCE__ — VaultGrid Meet (Videohovory bez limitu)</title>
-  <style>
-    :root { --bg:#050811; --card:#0e1628; --elev:#16223b; --border:rgba(255,255,255,0.12); --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; }
-    * { box-sizing:border-box; }
-    body { margin:0; font-family:Inter,system-ui,sans-serif; background:var(--bg); color:var(--text); padding:20px; }
-    .wrap { max-width:1100px; margin:0 auto; }
-    .panel { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px; margin-bottom:16px; }
-    .btn { display:inline-flex; align-items:center; gap:6px; padding:10px 16px; border-radius:10px; border:1px solid var(--border); background:var(--elev); color:#fff; font-weight:600; cursor:pointer; text-decoration:none; }
-    .btn-pri { background:linear-gradient(135deg,var(--accent),#6366f1); border:none; }
-    .btn-err { background:rgba(239,68,68,0.2); border-color:rgba(239,68,68,0.45); color:#fca5a5; }
-    .vgrid { display:grid; grid-template-columns:repeat(auto-fit,minmax(320px,1fr)); gap:14px; }
-    video { width:100%; height:280px; background:#000; border-radius:14px; object-fit:cover; border:1px solid var(--border); }
-    .inp { padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:var(--bg); color:#fff; width:260px; }
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:16px;">
-      <div>
-        <h1 style="margin:0; font-size:22px;">🎥 VaultGrid Meet — Šifrované Videohovory (Bez limitu minut)</h1>
-        <div style="font-size:12.5px; color:var(--muted);">P2P WebRTC videohovory & sdílení obrazovky zdarma pro týmy i rodiny</div>
-      </div>
-      <a href="/" class="btn">Zpět do VaultGrid</a>
-    </div>
+  .sidebar {
+    background: linear-gradient(180deg, #0b111f 0%, #060912 100%) !important;
+    border-right: 1px solid rgba(255,255,255,0.08) !important;
+    padding: 18px 14px !important;
+  }
+  [data-theme="light"] .sidebar { background: #ffffff !important; border-right: 1px solid rgba(15,23,42,0.08) !important; }
 
-    <div class="panel">
-      <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:center;">
-        <input class="inp" id="rm-id" value="__ROOM_ID__" placeholder="Název místnosti (např. porada)">
-        <button class="btn btn-pri" onclick="joinMeet()">Připojit se s kamerou</button>
-        <button class="btn" onclick="shareScreen()">🖥️ Sdílet obrazovku</button>
-        <button class="btn btn-err" onclick="leaveMeet()">Ukončit hovor</button>
-      </div>
-      <div id="meet-link" style="margin-top:10px; font-size:12.5px; color:var(--accent);"></div>
-    </div>
+  .topbar {
+    display: flex !important; align-items: center !important; justify-content: space-between !important;
+    background: rgba(9, 14, 26, 0.92) !important; backdrop-filter: blur(22px) !important;
+    border-bottom: 1px solid rgba(255,255,255,0.08) !important; padding: 10px 22px !important;
+    gap: 12px !important; flex-wrap: wrap !important;
+  }
+  [data-theme="light"] .topbar { background: rgba(255,255,255,0.92) !important; }
 
-    <div class="vgrid" id="videos">
-      <div><video id="local-vid" autoplay muted playsinline></video><div style="margin-top:6px;font-size:12px;color:var(--muted);">Vy (Lokální kamera)</div></div>
-    </div>
-  </div>
+  .vg-v3-omnibar-btn {
+    display: flex; align-items: center; gap: 10px; padding: 8px 15px; border-radius: 12px;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
+    color: #94a3b8; font-size: 13px; cursor: pointer; min-width: 260px; transition: 0.15s;
+  }
+  .vg-v3-omnibar-btn:hover { background: rgba(255,255,255,0.11); border-color: var(--vg-accent); color: #fff; }
+  .vg-v3-kbd { padding: 2px 7px; border-radius: 6px; background: rgba(0,0,0,0.45); font-size: 11px; font-weight: 700; color: #cbd5e1; border: 1px solid rgba(255,255,255,0.14); }
 
-  <script>
-    let localStream = null, ws = null, peers = {}, myId = Math.random().toString(36).slice(2, 8);
-    async function joinMeet() {
-      const rid = (document.getElementById('rm-id').value.trim() || 'porada').replace(/[^a-zA-Z0-9_-]/g,'');
-      document.getElementById('meet-link').textContent = 'Odkaz pro pozvání dalších lidí: ' + window.location.origin + '/meet/' + rid;
-      localStream = await navigator.mediaDevices.getUserMedia({ video: true, audio: true });
-      document.getElementById('local-vid').srcObject = localStream;
+  .vg-hub-btn {
+    display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 11px;
+    color: var(--muted); font-size: 13.5px; font-weight: 600; cursor: pointer;
+    margin-bottom: 4px; border: 1px solid transparent; transition: 0.15s;
+  }
+  .vg-hub-btn:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+  .vg-hub-btn.active {
+    background: linear-gradient(90deg, rgba(56,189,248,0.18), rgba(99,102,241,0.08));
+    color: #fff; border-color: rgba(56,189,248,0.45); box-shadow: inset 3px 0 0 var(--vg-accent);
+  }
+  [data-theme="light"] .vg-hub-btn.active { color: #0f172a; }
 
-      const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-      ws = new WebSocket(`${proto}//${location.host}/ws/meet/${rid}?pid=${myId}`);
-      ws.onmessage = async (ev) => {
-        const m = JSON.parse(ev.data);
-        if (m.from === myId) return;
-        if (m.type === 'join') {
-          const pc = makePeer(m.from);
-          const off = await pc.createOffer(); await pc.setLocalDescription(off);
-          ws.send(JSON.stringify({ to: m.from, from: myId, type: 'offer', sdp: off }));
-        } else if (m.type === 'offer' && m.to === myId) {
-          const pc = makePeer(m.from);
-          await pc.setRemoteDescription(new RTCSessionDescription(m.sdp));
-          const ans = await pc.createAnswer(); await pc.setLocalDescription(ans);
-          ws.send(JSON.stringify({ to: m.from, from: myId, type: 'answer', sdp: ans }));
-        } else if (m.type === 'answer' && m.to === myId) {
-          await peers[m.from].setRemoteDescription(new RTCSessionDescription(m.sdp));
-        } else if (m.type === 'ice' && m.to === myId && peers[m.from]) {
-          await peers[m.from].addIceCandidate(new RTCIceCandidate(m.cand));
-        }
-      };
-    }
-    function makePeer(pid) {
-      if (peers[pid]) return peers[pid];
-      const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
-      peers[pid] = pc;
-      localStream.getTracks().forEach(t => pc.addTrack(t, localStream));
-      pc.onicecandidate = e => { if (e.candidate && ws) ws.send(JSON.stringify({ to: pid, from: myId, type: 'ice', cand: e.candidate })); };
-      pc.ontrack = e => {
-        let v = document.getElementById('rv-' + pid);
-        if (!v) {
-          const wrap = document.createElement('div');
-          wrap.innerHTML = `<video id="rv-${pid}" autoplay playsinline></video><div style="margin-top:6px;font-size:12px;color:#38bdf8;">Účastník ${pid}</div>`;
-          document.getElementById('videos').appendChild(wrap);
-          v = document.getElementById('rv-' + pid);
-        }
-        v.srcObject = e.streams[0];
-      };
-      return pc;
-    }
-    async function shareScreen() {
-      const scr = await navigator.mediaDevices.getDisplayMedia({ video: true });
-      const track = scr.getVideoTracks()[0];
-      document.getElementById('local-vid').srcObject = scr;
-      Object.values(peers).forEach(pc => {
-        const sender = pc.getSenders().find(s => s.track && s.track.kind === 'video');
-        if (sender) sender.replaceTrack(track);
-      });
-    }
-    function leaveMeet() { location.reload(); }
-    if (window.location.pathname.split('/').length > 2) joinMeet();
-  </script>
-</body>
-</html>
+  .vg-subtabs {
+    display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+    padding: 8px; margin-bottom: 18px; border-radius: 14px;
+    background: var(--bg-card); border: 1px solid var(--border);
+  }
+  .vg-subtab {
+    padding: 7px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+    color: var(--muted); cursor: pointer; text-decoration: none; border: 1px solid transparent;
+    transition: 0.14s; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .vg-subtab:hover { background: var(--hover); color: var(--text); }
+  .vg-subtab.active { background: rgba(56,189,248,0.16); color: var(--vg-accent); border-color: rgba(56,189,248,0.4); }
+
+  .vg-v3-nav { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .vg-v3-nav-item {
+    display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 10px;
+    color: #94a3b8; text-decoration: none; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.04); transition: 0.14s; white-space: nowrap;
+  }
+  .vg-v3-nav-item:hover { background: rgba(56,189,248,0.16); border-color: rgba(56,189,248,0.4); color: #fff; }
+
+  /* PRODUKTOVÝ LAUNCHPAD NA DASHBOARDU */
+  .vg-prod-suite {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 18px;
+  }
+  .vg-prod-card {
+    padding: 18px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);
+    background: linear-gradient(145deg, rgba(17,25,40,0.95), rgba(10,15,28,0.95));
+    display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+  }
+  .vg-prod-card.hi { border-color: rgba(56,189,248,0.45); background: linear-gradient(145deg, rgba(56,189,248,0.12), rgba(17,25,40,0.95)); }
+  .vg-app-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; margin-bottom: 20px;
+  }
+  .vg-app-tile {
+    padding: 13px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg-card);
+    cursor: pointer; text-decoration: none; color: var(--text); transition: 0.14s; display: flex; flex-direction: column; gap: 4px;
+  }
+  .vg-app-tile:hover { border-color: var(--vg-accent); transform: translateY(-2px); background: rgba(56,189,248,0.08); }
+
+  .panel, .kpi-card, .vfs-card { border-radius: 16px !important; }
+
+  #vg-omnibar-overlay {
+    position: fixed; inset: 0; background: rgba(2, 6, 17, 0.78); backdrop-filter: blur(12px);
+    display: none; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 10000;
+  }
+  #vg-omnibar-box {
+    width: 94%; max-width: 660px; background: #0e1628; border: 1px solid rgba(56,189,248,0.45);
+    border-radius: 20px; box-shadow: 0 28px 70px rgba(0,0,0,0.75); overflow: hidden; display: flex; flex-direction: column;
+  }
+  .vg-omni-input {
+    width: 100%; padding: 16px 20px; background: transparent; border: none; outline: none;
+    color: #f8fafc; font-size: 16px; font-family: inherit; border-bottom: 1px solid rgba(255,255,255,0.1);
+  }
+  .vg-omni-results { max-height: 380px; overflow-y: auto; padding: 10px; }
+  .vg-omni-item {
+    display: flex; align-items: center; justify-content: space-between; padding: 10px 14px;
+    border-radius: 10px; cursor: pointer; color: #e2e8f0; font-size: 13.5px; transition: 0.12s;
+  }
+  .vg-omni-item:hover, .vg-omni-item.sel { background: rgba(56,189,248,0.18); color: #fff; }
+  .vg-omni-sub { font-size: 11.5px; color: #94a3b8; }
+</style>
 """
 
-COMMERCE_HTML = r"""<!DOCTYPE html>
-<html lang="cs">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>__INSTANCE__ — VaultGrid Commerce (E-Shop Builder)</title>
-  <style>
-    :root { --bg:#050811; --card:#0e1628; --elev:#16223b; --border:rgba(255,255,255,0.12); --text:#f8fafc; --muted:#94a3b8; --accent:#38bdf8; }
-    * { box-sizing:border-box; }
-    body { margin:0; font-family:Inter,system-ui,sans-serif; background:var(--bg); color:var(--text); padding:20px; }
-    .wrap { max-width:1060px; margin:0 auto; }
-    .panel { background:var(--card); border:1px solid var(--border); border-radius:16px; padding:20px; margin-bottom:16px; }
-    .btn { display:inline-flex; align-items:center; gap:6px; padding:10px 15px; border-radius:10px; border:1px solid var(--border); background:var(--elev); color:#fff; font-weight:600; cursor:pointer; text-decoration:none; }
-    .btn-pri { background:linear-gradient(135deg,var(--accent),#6366f1); border:none; }
-    .inp { width:100%; padding:10px 12px; border-radius:10px; border:1px solid var(--border); background:var(--bg); color:#fff; }
-    .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(240px,1fr)); gap:14px; }
-  </style>
-</head>
-<body>
-  <div class="wrap">
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
-      <div>
-        <h1 style="margin:0; font-size:22px;">🛒 VaultGrid Commerce — Vytvořte si vlastní E-Shop</h1>
-        <div style="font-size:12.5px; color:var(--muted);">Zadejte produkty, zveřejněte veřejný obchod /shop/ a přijímejte objednávky</div>
-      </div>
-      <div style="display:flex; gap:8px;">
-        <a href="/shop/main" target="_blank" class="btn btn-pri">Otevřít živý E-Shop</a>
-        <a href="/" class="btn">OMV Panel</a>
-      </div>
-    </div>
-
-    <div class="panel">
-      <h3 style="margin:0 0 10px;">Přidat nový produkt do obchodu</h3>
-      <div style="display:flex; gap:8px; flex-wrap:wrap;">
-        <input class="inp" id="p-name" placeholder="Název produktu (např. Tričko VaultGrid)" style="flex:1;">
-        <input class="inp" id="p-price" type="number" placeholder="Cena (Kč)" style="width:140px;">
-        <input class="inp" id="p-desc" placeholder="Krátký popis..." style="flex:1;">
-        <button class="btn btn-pri" onclick="addProduct()">+ Přidat produkt</button>
-      </div>
-    </div>
-
-    <div class="panel"><h3 style="margin:0 0 12px;">Katalog produktů</h3><div class="grid" id="p-grid"></div></div>
-    <div class="panel"><h3 style="margin:0 0 12px;">Přijaté objednávky zákazníků</h3><div id="o-list"></div></div>
+UNIFIED_V3_SCRIPT = r"""
+<div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
+  <div id="vg-omnibar-box">
+    <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, příkazy, AI, PC, filmy..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
+    <div class="vg-omni-results" id="vg-omni-results"></div>
   </div>
+</div>
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+  try {
+    function _esc(s) { return String(s ?? '').replace(/[&<>"']/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 
-  <script>
-    function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-    async function loadShop() {
-      const d = await (await fetch('/api/commerce/data')).json();
-      document.getElementById('p-grid').innerHTML = (d.products || []).map(p => `
-        <div style="padding:14px; border-radius:12px; background:var(--elev); border:1px solid var(--border);">
-          <strong>${esc(p.name)}</strong>
-          <div style="font-size:20px; font-weight:800; color:#38bdf8; margin:6px 0;">${p.price} Kč</div>
-          <div style="font-size:12px; color:var(--muted);">${esc(p.desc)}</div>
+    // 1. ČISTÝ TOPBAR (OMNIBAR + REŽIMY)
+    const topbar = document.querySelector('.topbar');
+    if (topbar) {
+      topbar.innerHTML = `
+        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div class="vg-v3-omnibar-btn" onclick="openOmnibar()">
+            <span>🔍 Omnibar — Hledat & Spustit...</span>
+            <span class="vg-v3-kbd" style="margin-left:auto;">Ctrl+K</span>
+          </div>
         </div>
-      `).join('') || '<div style="color:var(--muted);">Zatím žádné produkty.</div>';
-      document.getElementById('o-list').innerHTML = (d.orders || []).map(o => `<div style="padding:8px 0; border-bottom:1px solid var(--border);"><strong>${esc(o.customer)}</strong> — ${esc(o.product)} (${o.price} Kč)</div>`).join('') || '<div style="color:var(--muted);">Zatím žádné objednávky.</div>';
+        <div class="vg-v3-nav">
+          <a class="vg-v3-nav-item" href="/desktop">✨ OS Desktop</a>
+          <a class="vg-v3-nav-item" href="/my-pc">🖥️ Moje PC</a>
+          <a class="vg-v3-nav-item" href="/tv">📺 TV Kino</a>
+          <a class="vg-v3-nav-item" href="/vr">🥽 VR OS</a>
+          <a class="vg-v3-nav-item" href="/meet">🎥 Meet</a>
+          <a class="vg-v3-nav-item" href="/commerce">🛒 E-Shop</a>
+          <a class="vg-v3-nav-item" href="/security" style="color:#34d399;">🛡️ A+</a>
+          <a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
+        </div>
+      `;
     }
-    async function addProduct() {
-      await fetch('/api/commerce/add-product', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ name: document.getElementById('p-name').value, price: Number(document.getElementById('p-price').value || 0), desc: document.getElementById('p-desc').value }) });
-      loadShop();
+
+    // 2. PŘEBUDUJE LEVÉ MENU NA 5 PŘEHLEDNÝCH HUBŮ + HORNÍ SUBTABS
+    const HUBS = [
+      {
+        id: 'home', icon: '🏠', label: 'Přehled & Produkty',
+        tabs: [
+          { type: 'view', target: 'dashboard', label: '🚀 Launchpad & Přehled' },
+          { type: 'link', href: '/desktop', label: '✨ OS Desktop' },
+          { type: 'link', href: '/pocket', label: '📱 Pocket' },
+          { type: 'link', href: '/guides', label: '📖 Návody' }
+        ]
+      },
+      {
+        id: 'files', icon: '📁', label: 'VaultGrid Cloud',
+        tabs: [
+          { type: 'view', target: 'files', label: 'Správce souborů (VFS)' },
+          { type: 'view', target: 'vaultdocs', label: 'VaultDocs (Poznámky)' },
+          { type: 'view', target: 'vaultai', label: '🤖 VaultAI' },
+          { type: 'link', href: '/astra', label: '👁️ Astra Kamera AI' },
+          { type: 'view', target: 'trash', label: 'Koš' }
+        ]
+      },
+      {
+        id: 'pc', icon: '🖥️', label: 'VaultGrid Core & PC',
+        tabs: [
+          { type: 'link', href: '/my-pc', label: '🖱️ Moje PC (TeamViewer & WoL)' },
+          { type: 'link', href: '/tunnels', label: '🌐 Edge Tunely & Mesh VPN' },
+          { type: 'link', href: '/apps', label: '📦 1-Click Docker Store' },
+          { type: 'view', target: 'pools', label: 'Storage Pools & RAID-1' },
+          { type: 'view', target: 'webdav', label: 'Disk V:\\ & WebDAV Z:\\' },
+          { type: 'view', target: 'vaultsync', label: 'Win11 .EXE Agent' },
+          { type: 'view', target: 'warpdrop', label: 'WarpDrop P2P' },
+          { type: 'view', target: 'leecher', label: 'URL Stahovač' }
+        ]
+      },
+      {
+        id: 'media', icon: '🍿', label: 'Kino, Web & Byznys',
+        tabs: [
+          { type: 'view', target: 'vaultflix', label: 'VaultFlix Kino' },
+          { type: 'link', href: '/tv', label: '📺 Smart TV Režim' },
+          { type: 'link', href: '/watch', label: '🍿 Watch Party' },
+          { type: 'view', target: 'vaultbeats', label: 'Hudba' },
+          { type: 'link', href: '/photos', label: '📸 Mobilní Fotky' },
+          { type: 'view', target: 'studio', label: 'Code Studio & Weby' },
+          { type: 'link', href: '/meet', label: '🎥 Videohovory Meet' },
+          { type: 'link', href: '/commerce', label: '🛒 Vlastní E-shop' },
+          { type: 'view', target: 'school', label: '🎓 NXT School' }
+        ]
+      },
+      {
+        id: 'sys', icon: '🛡️', label: 'Bezpečnost & Systém',
+        tabs: [
+          { type: 'link', href: '/security', label: '🛡️ Security Shield (A+)' },
+          { type: 'view', target: 'fleet', label: '🌐 UniFi Fleet Control', masterOnly: true },
+          { type: 'view', target: 'vaultdrop', label: 'VaultDrop Odkazy' },
+          { type: 'view', target: 'vaultbackup', label: 'WORM Zálohy' },
+          { type: 'view', target: 'vaultrules', label: 'Automatizace' },
+          { type: 'view', target: 'apitokens', label: 'API Tokeny' },
+          { type: 'view', target: 'users', label: 'Uživatelé & 2FA' },
+          { type: 'view', target: 'audit', label: 'Audit Log' },
+          { type: 'view', target: 'terminal', label: 'Root Konzole' },
+          { type: 'view', target: 'plans', label: 'Tarify (Beta 0 Kč)' },
+          { type: 'view', target: 'settings', label: 'Nastavení' }
+        ]
+      }
+    ];
+
+    const sidebarFirst = document.querySelector('.sidebar > div:first-child');
+    if (sidebarFirst) {
+      const brandHeader = sidebarFirst.firstElementChild;
+      const treeTitle = Array.from(sidebarFirst.querySelectorAll('.sec-title')).find(function(e) { return e.textContent.includes('Strom'); });
+      const treeBox = document.getElementById('folder-tree');
+
+      Array.from(sidebarFirst.children).forEach(function(ch) {
+        if (ch !== brandHeader && ch !== treeTitle && ch !== treeBox) ch.remove();
+      });
+
+      const hubBox = document.createElement('div');
+      hubBox.id = 'vg-hub-nav';
+      hubBox.style.marginTop = '14px';
+      hubBox.innerHTML = HUBS.map(function(h) {
+        return `<div class="vg-hub-btn ${h.id==='home'?'active':''}" id="hub-btn-${h.id}" onclick="selectV3Hub('${h.id}')">
+          <span style="font-size:17px;">${h.icon}</span><span>${h.label}</span>
+        </div>`;
+      }).join('');
+
+      if (treeTitle) sidebarFirst.insertBefore(hubBox, treeTitle);
+      else sidebarFirst.appendChild(hubBox);
     }
-    loadShop();
-  </script>
-</body>
-</html>
+
+    const ws = document.querySelector('.workspace');
+    let subBar = document.getElementById('vg-v3-subtabs');
+    if (ws && !subBar) {
+      subBar = document.createElement('div');
+      subBar.id = 'vg-v3-subtabs';
+      subBar.className = 'vg-subtabs';
+      ws.prepend(subBar);
+    }
+
+    function renderV3Subtabs(hubId, activeView) {
+      if (!subBar) return;
+      const hub = HUBS.find(function(h) { return h.id === hubId; }) || HUBS[0];
+      const isMaster = (window.BOOT && BOOT.config && (BOOT.config.is_master || String((BOOT.user||{}).role).toUpperCase() === 'SUPERADMIN'));
+      subBar.innerHTML = hub.tabs.filter(function(t) { return !t.masterOnly || isMaster; }).map(function(t) {
+        if (t.type === 'link') return `<a class="vg-subtab" href="${t.href}">${t.label} ↗</a>`;
+        return `<div class="vg-subtab ${t.target===activeView?'active':''}" onclick="goView('${t.target}')">${t.label}</div>`;
+      }).join('');
+    }
+
+    window.selectV3Hub = function(hubId) {
+      const hub = HUBS.find(function(h) { return h.id === hubId; }) || HUBS[0];
+      const firstView = hub.tabs.find(function(t) { return t.type === 'view'; });
+      if (firstView && typeof goView === 'function') goView(firstView.target);
+      else renderV3Subtabs(hubId, '');
+    };
+
+    const origGoView = window.goView;
+    window.goView = function(v) {
+      if (typeof origGoView === 'function') origGoView(v);
+      const ownerHub = HUBS.find(function(h) { return h.tabs.some(function(t) { return t.type === 'view' && t.target === v; }); }) || HUBS[0];
+      document.querySelectorAll('.vg-hub-btn').forEach(function(b) { b.classList.toggle('active', b.id === 'hub-btn-' + ownerHub.id); });
+      renderV3Subtabs(ownerHub.id, v);
+    };
+    renderV3Subtabs('home', 'dashboard');
+
+    // 3. PRODUKTOVÝ LAUNCHPAD & VAULTGRID CORE LICENCE NA DASHBOARD
+    const dash = document.getElementById('v-dashboard');
+    if (dash && !document.getElementById('vg-empire-suite')) {
+      const suite = document.createElement('div');
+      suite.id = 'vg-empire-suite';
+      suite.innerHTML = `
+        <div class="vg-prod-suite">
+          <div class="vg-prod-card hi">
+            <div>
+              <span class="pill pill-ok">BETA 0 Kč ZDARMA</span>
+              <h3 style="margin:8px 0 4px;">☁️ VaultGrid Cloud</h3>
+              <div style="font-size:12.5px; color:var(--muted);">Spravovaný cloud (50GB Chunked, RAID-1, AI, WORM zálohy, školy & firmy).</div>
+            </div>
+            <div style="display:flex; gap:6px;"><button class="btn btn-sm btn-primary" onclick="goView('files')">Otevřít VFS</button><button class="btn btn-sm" onclick="goView('fleet')">Flotila</button></div>
+          </div>
+          <div class="vg-prod-card">
+            <div>
+              <span class="pill pill-accent">VLASTNÍ HARDWARE</span>
+              <h3 style="margin:8px 0 4px;">🖥️ VaultGrid Core (Pro vaše PC)</h3>
+              <div style="font-size:12.5px; color:var(--muted);">Přeměňte vlastní PC/server na privátní cloud bez placení za gigabajty.</div>
+            </div>
+            <div style="display:flex; gap:6px;"><button class="btn btn-sm btn-primary" onclick="openCoreInstallModal()">Nainstalovat Core</button><button class="btn btn-sm" onclick="openCoreLicenseModal()">Aktivovat licenci</button></div>
+          </div>
+          <div class="vg-prod-card">
+            <div>
+              <span class="pill">MULTI-DEVICE</span>
+              <h3 style="margin:8px 0 4px;">📱 Aplikace pro Všechny Obrazovky</h3>
+              <div style="font-size:12.5px; color:var(--muted);">Virtuální disk V:\\ na Windows 11, Android/TV .APK, OS Desktop i VR.</div>
+            </div>
+            <div style="display:flex; gap:6px;"><a class="btn btn-sm btn-primary" href="/api/agent/download-exe">Windows .EXE</a><a class="btn btn-sm" href="/api/agent/download-apk">Android .APK</a></div>
+          </div>
+        </div>
+
+        <div class="vg-app-grid">
+          <a class="vg-app-tile" href="/my-pc"><strong>🖥️ Moje PC</strong><span style="font-size:11.5px;color:var(--muted);">TeamViewer & Wake-on-LAN</span></a>
+          <a class="vg-app-tile" href="/meet"><strong>🎥 VaultGrid Meet</strong><span style="font-size:11.5px;color:var(--muted);">Videohovory bez limitu</span></a>
+          <a class="vg-app-tile" href="/commerce"><strong>🛒 E-Shop Engine</strong><span style="font-size:11.5px;color:var(--muted);">Prodej ze složky VFS</span></a>
+          <a class="vg-app-tile" href="/tv"><strong>📺 Smart TV Kino</strong><span style="font-size:11.5px;color:var(--muted);">Filmy & Watch Party</span></a>
+          <a class="vg-app-tile" href="/astra"><strong>🧠 Astra Kamera AI</strong><span style="font-size:11.5px;color:var(--muted);">AI vidění & učitel</span></a>
+          <a class="vg-app-tile" href="/security"><strong>🛡️ Security Shield</strong><span style="font-size:11.5px;color:var(--muted);">WAF A+ & Audit</span></a>
+        </div>
+      `;
+      const kpi = dash.querySelector('.kpi-grid');
+      if (kpi) dash.insertBefore(suite, kpi); else dash.prepend(suite);
+    }
+
+    window.openCoreInstallModal = function() {
+      const cmd = 'curl -sSL ' + window.location.origin + '/core/install.sh | bash';
+      openModal(`
+        <h3 style="margin:0 0 8px;">Nasadit VaultGrid Core na vlastní PC / Server</h3>
+        <p style="font-size:13px; color:var(--muted);">Spusťte tento příkaz na svém Linux/Ubuntu/WSL serveru (nebo stáhněte Windows 11 .EXE) a váš počítač se připojí jako vlastní Core uzel:</p>
+        <input class="input mono" value="${_esc(cmd)}" readonly onclick="this.select(); navigator.clipboard.writeText(this.value); toast('Příkaz zkopírován.');" style="margin-bottom:12px;">
+        <a class="btn btn-primary" href="/api/agent/download-exe">Stáhnout Windows 11 .EXE Instalátor</a>
+      `);
+    };
+
+    window.openCoreLicenseModal = function() {
+      openModal(`
+        <h3 style="margin:0 0 8px;">Aktivovat licenci VaultGrid Core</h3>
+        <p style="font-size:13px; color:var(--muted);">Během Bety použijte bezplatný klíč <code>VG-CORE-BETA-2027-FREE</code>:</p>
+        <input class="input mono" id="core-lic-inp" value="VG-CORE-BETA-2027-FREE" style="margin-bottom:12px;">
+        <button class="btn btn-primary" onclick="submitCoreLicense()">Aktivovat na tomto hardwaru</button>
+      `);
+    };
+
+    window.submitCoreLicense = async function() {
+      const r = await fetch('/api/core/activate-license', {
+        method: 'POST', headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({ license_key: document.getElementById('core-lic-inp').value })
+      });
+      const d = await r.json();
+      if (r.ok) { closeModal(); toast(d.message || 'Licence aktivována!'); }
+      else toast(d.detail || 'Neplatný klíč', true);
+    };
+
+    // 4. OMNIBAR (Ctrl + K)
+    const overlay = document.getElementById('vg-omnibar-overlay');
+    const input = document.getElementById('vg-omni-input');
+    const results = document.getElementById('vg-omni-results');
+    let omniItems = [], omniSelIdx = 0;
+
+    window.openOmnibar = function() { overlay.style.display = 'flex'; input.value = ''; onOmniInput(''); input.focus(); };
+    window.closeOmnibar = function() { overlay.style.display = 'none'; };
+
+    document.addEventListener('keydown', function(e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (overlay.style.display === 'flex') closeOmnibar(); else openOmnibar();
+      } else if (e.key === 'Escape' && overlay.style.display === 'flex') { closeOmnibar(); }
+    });
+
+    window.onOmniInput = async function(q) {
+      try {
+        const d = await (await fetch('/api/unified/omni-search?q=' + encodeURIComponent((q || '').trim()))).json();
+        omniItems = d.items || []; omniSelIdx = 0; renderOmniResults();
+      } catch (err) {}
+    };
+
+    function renderOmniResults() {
+      if (!omniItems.length) { results.innerHTML = '<div style="padding:16px; text-align:center; color:#94a3b8;">Nic nenalezeno.</div>'; return; }
+      results.innerHTML = omniItems.map(function(it, idx) {
+        return `<div class="vg-omni-item ${idx===omniSelIdx?'sel':''}" onclick="runOmniAction(${idx})">
+          <div><span style="font-weight:600;">${it.icon || '⚡'} ${_esc(it.title)}</span><div class="vg-omni-sub">${_esc(it.desc || '')}</div></div>
+          <span class="vg-v3-kbd">${_esc(it.category || 'Akce')}</span>
+        </div>`;
+      }).join('');
+    }
+
+    window.onOmniKey = function(e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); omniSelIdx = (omniSelIdx + 1) % Math.max(1, omniItems.length); renderOmniResults(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); omniSelIdx = (omniSelIdx - 1 + omniItems.length) % Math.max(1, omniItems.length); renderOmniResults(); }
+      else if (e.key === 'Enter' && omniItems[omniSelIdx]) { e.preventDefault(); runOmniAction(omniSelIdx); }
+    };
+
+    window.runOmniAction = function(idx) {
+      const it = omniItems[idx]; if (!it) return;
+      closeOmnibar();
+      if (it.action === 'url') window.location.href = it.url;
+      else if (it.action === 'view' && typeof goView === 'function') goView(it.view);
+      else if (it.action === 'fn') eval(it.code);
+    };
+  } catch (ex) { console.error('Unified UI v3 error:', ex); }
+});
+</script>
+"""
+
+CORE_INSTALL_SH = r"""#!/usr/bin/env bash
+set -euo pipefail
+echo "⚡ Instalace VaultGrid Core Node..."
+MASTER_URL="__MASTER_URL__"
+NODE_ID="__NODE_ID__"
+TOKEN="__TOKEN__"
+sudo apt-get update -y && sudo apt-get install -y curl python3 python3-pip docker.io
+sudo mkdir -p /etc/vaultgrid /var/lib/vaultgrid/sync
+sudo tee /etc/vaultgrid/core.json > /dev/null <<EOF
+{"server_url":"${MASTER_URL}","node_id":"${NODE_ID}","api_token":"${TOKEN}","sync_dir":"/var/lib/vaultgrid/sync"}
+EOF
+echo "✅ VaultGrid Core připraven pro uzel ${NODE_ID}."
 """
 
 
-def register_empire_meet_commerce(app, ctx: Dict[str, Any]) -> None:
+def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
     router = APIRouter()
     STATE = ctx["STATE"]
-    save_state = ctx["save_state"]
+    PUBLIC_URL = ctx.get("PUBLIC_URL") or "https://vault-grid.onrender.com"
     require_user = ctx["require_user"]
-    current_user = ctx["current_user"]
+    save_state = ctx["save_state"]
+    add_audit = ctx["add_audit"]
+    now_iso = ctx["now_iso"]
 
-    # --- 1. VAULTGRID MEET ---
-    @router.get("/meet", response_class=HTMLResponse)
-    @router.get("/meet/{room_id}", response_class=HTMLResponse)
-    def meet_page(request: Request, room_id: str = "porada"):
-        return HTMLResponse(
-            MEET_HTML
-            .replace("__INSTANCE__", html.escape(STATE["config"].get("instance_name", "VaultGrid")))
-            .replace("__ROOM_ID__", html.escape(room_id))
-        )
+    @app.middleware("http")
+    async def vg_unified_v3_middleware(request: Request, call_next):
+        response = await call_next(request)
+        if request.url.path == "/" and "text/html" in (response.headers.get("content-type") or ""):
+            body = b"".join([chunk async for chunk in response.body_iterator])
+            txt = body.decode("utf-8", errors="ignore")
+            if "vg-unified-v3" not in txt and "</head>" in txt:
+                txt = txt.replace("</head>", UNIFIED_V3_CSS + "\n</head>", 1)
+            if "vg-omnibar-overlay" not in txt and "</body>" in txt:
+                txt = txt.replace("</body>", UNIFIED_V3_SCRIPT + "\n</body>", 1)
+            headers = {k: v for k, v in response.headers.items() if k.lower() != "content-length"}
+            return Response(content=txt.encode("utf-8"), status_code=response.status_code, headers=headers, media_type="text/html")
+        return response
 
-    @router.websocket("/ws/meet/{room_id}")
-    async def ws_meet(websocket: WebSocket, room_id: str):
-        pid = websocket.query_params.get("pid", uuid.uuid4().hex[:6])
-        await websocket.accept()
-        peers = MEET_ROOMS.setdefault(room_id, [])
-        entry = {"ws": websocket, "pid": pid}
-        peers.append(entry)
-        for p in list(peers):
-            if p["ws"] is not websocket:
-                try:
-                    await p["ws"].send_text(json.dumps({"type": "join", "from": pid}))
-                except Exception:
-                    pass
-        try:
-            while True:
-                raw = await websocket.receive_text()
-                for p in list(peers):
-                    if p["ws"] is not websocket:
-                        await p["ws"].send_text(raw)
-        except WebSocketDisconnect:
-            if entry in peers:
-                peers.remove(entry)
-
-    # --- 2. VAULTGRID COMMERCE ---
-    @router.get("/commerce", response_class=HTMLResponse)
-    def commerce_admin(request: Request):
-        if not current_user(request):
-            return RedirectResponse(url="/", status_code=302)
-        return HTMLResponse(COMMERCE_HTML.replace("__INSTANCE__", html.escape(STATE["config"].get("instance_name", "VaultGrid"))))
-
-    @router.get("/api/commerce/data")
-    def commerce_data(request: Request):
+    @router.get("/api/unified/omni-search")
+    def omni_search(request: Request, q: str = ""):
         require_user(request)
-        return {"ok": True, "products": STATE.get("shop_products", []), "orders": STATE.get("shop_orders", [])}
+        query = (q or "").strip().lower()
+        items = []
+        default_actions = [
+            {"title": "Moje PC (TeamViewer & Wake-on-LAN)", "desc": "Ovládání plochy a disků PC", "icon": "🖥️", "category": "PC", "action": "url", "url": "/my-pc"},
+            {"title": "VaultGrid Meet (Videohovory)", "desc": "Neomezené WebRTC videohovory bez limitu", "icon": "🎥", "category": "Komunikace", "action": "url", "url": "/meet"},
+            {"title": "VaultGrid Commerce (E-Shop)", "desc": "Vlastní obchod ze složky VFS", "icon": "🛒", "category": "Byznys", "action": "url", "url": "/commerce"},
+            {"title": "OS Desktop s okny", "desc": "Prostorová pracovní plocha", "icon": "✨", "category": "OS", "action": "url", "url": "/desktop"},
+            {"title": "VaultGrid VR OS", "desc": "3D Brýle & Mixed Reality", "icon": "🥽", "category": "VR", "action": "url", "url": "/vr"},
+            {"title": "Security Shield (A+)", "desc": "WAF, Audit & Ochrana proti útokům", "icon": "🛡️", "category": "Bezpečnost", "action": "url", "url": "/security"},
+            {"title": "VaultFlix Kino & TV", "desc": "Filmy a Watch Party", "icon": "🍿", "category": "Média", "action": "url", "url": "/tv"},
+            {"title": "VaultAstra AI Kamera", "desc": "Živý AI asistent a učitel", "icon": "🤖", "category": "AI", "action": "url", "url": "/astra"},
+            {"title": "1-Click App Store", "desc": "Docker aplikace & Smart Home", "icon": "📦", "category": "Apps", "action": "url", "url": "/apps"},
+            {"title": "Stáhnout Windows 11 .EXE", "desc": "Virtuální disk V:\\ a PC Agent", "icon": "💻", "category": "Stažení", "action": "url", "url": "/api/agent/download-exe"},
+        ]
+        for act in default_actions:
+            if not query or query in act["title"].lower() or query in act["desc"].lower():
+                items.append(act)
+        for f in STATE.get("files", []):
+            if f.get("trashed"):
+                continue
+            fname = f.get("name", "")
+            if query and query in fname.lower():
+                items.append({"title": fname, "desc": f"Soubor ({round(f.get('size_bytes',0)/1024,1)} KB)", "icon": "📄", "category": "VFS", "action": "url", "url": f"/api/files/raw/{f['id']}"})
+            if len(items) >= 15:
+                break
+        return {"ok": True, "items": items[:15]}
 
-    @router.post("/api/commerce/add-product")
-    async def commerce_add(request: Request):
+    @router.get("/core/install.sh", response_class=PlainTextResponse)
+    def core_install_script(token: str = ""):
+        return PlainTextResponse(CORE_INSTALL_SH.replace("__MASTER_URL__", PUBLIC_URL).replace("__NODE_ID__", f"core-{uuid.uuid4().hex[:6]}").replace("__TOKEN__", token or "vg_core_token"))
+
+    @router.get("/api/flow/rules")
+    def flow_list_rules(request: Request):
         require_user(request)
-        body = await request.json()
-        STATE.setdefault("shop_products", []).insert(0, {
-            "id": f"prd_{uuid.uuid4().hex[:6]}",
-            "name": (body.get("name") or "Produkt").strip(),
-            "price": float(body.get("price") or 0),
-            "desc": (body.get("desc") or "").strip(),
-        })
-        save_state(STATE, sync_hf=True)
-        return {"ok": True}
+        return {"ok": True, "flows": STATE.get("vault_flows", [])}
 
-    @router.get("/shop/{slug}", response_class=HTMLResponse)
-    def public_shop(slug: str):
-        prods = STATE.get("shop_products", [])
-        cards = "".join(f"""
-          <div style="background:#0e1628;padding:20px;border-radius:16px;border:1px solid rgba(255,255,255,0.1);">
-            <h3>{html.escape(p['name'])}</h3>
-            <div style="font-size:24px;font-weight:800;color:#38bdf8;margin:8px 0;">{p['price']} Kč</div>
-            <p style="color:#94a3b8;font-size:13px;">{html.escape(p['desc'])}</p>
-            <button onclick="order('{html.escape(p['name'])}', {p['price']})" style="width:100%;padding:10px;border:none;border-radius:10px;background:#38bdf8;font-weight:700;cursor:pointer;">Objednat ihned</button>
-          </div>""" for p in prods)
-        return HTMLResponse(f"""<html><body style="background:#050811;color:#fff;font-family:Inter,sans-serif;padding:30px;">
-          <div style="max-width:960px;margin:0 auto;">
-            <h1>🛒 {html.escape(STATE['config'].get('instance_name','VaultGrid'))} — Obchod</h1>
-            <div style="display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px;margin-top:20px;">{cards or '<p>Obchod je zatím prázdný.</p>'}</div>
-          </div>
-          <script>
-            async function order(product, price) {{
-              const customer = prompt('Zadejte vaše jméno a e-mail pro objednávku:');
-              if (!customer) return;
-              await fetch('/api/commerce/order', {{ method:'POST', headers:{{'Content-Type':'application/json'}}, body:JSON.stringify({{ customer, product, price }}) }});
-              alert('Objednávka přijata! Děkujeme.');
-            }}
-          </script></body></html>""")
-
-    @router.post("/api/commerce/order")
-    async def commerce_order(request: Request):
+    @router.post("/api/flow/create")
+    async def flow_create_rule(request: Request):
+        u = require_user(request)
         body = await request.json()
-        STATE.setdefault("shop_orders", []).insert(0, body)
+        flow = {"id": f"flow_{uuid.uuid4().hex[:6]}", "name": (body.get("name") or "Workflow").strip(), "trigger": body.get("trigger", "on_upload"), "action": body.get("action", "notify_chat"), "param": body.get("param", ""), "created_by": u["username"], "created_at": now_iso()}
+        STATE.setdefault("vault_flows", []).insert(0, flow)
+        add_audit(u["username"], "FLOW_CREATE", "INFO", f"Vytvořen workflow: {flow['name']}")
         save_state(STATE, sync_hf=True)
-        return {"ok": True}
+        return {"ok": True, "flow": flow}
+
+    @router.post("/api/media/parse-magnet")
+    async def parse_magnet_link(request: Request):
+        require_user(request)
+        magnet = str((await request.json()).get("magnet") or "").strip()
+        if not magnet.startswith("magnet:?"):
+            raise HTTPException(status_code=400, detail="Neplatný magnet link")
+        dn = re.search(r"dn=([^&]+)", magnet)
+        xt = re.search(r"xt=urn:btih:([^&]+)", magnet)
+        return {"ok": True, "torrent": {"name": urllib.parse.unquote(dn.group(1)) if dn else "Stream", "info_hash": xt.group(1).lower() if xt else "", "stream_ready": True}}
+
+    @router.post("/api/core/activate-license")
+    async def activate_core_license(request: Request):
+        u = require_user(request)
+        key = str((await request.json()).get("license_key") or "").strip().upper()
+        if not (key.startswith("VG-CORE-") and len(key) >= 16):
+            raise HTTPException(status_code=400, detail="Neplatný licenční klíč")
+        STATE["config"]["core_licensed"] = True
+        STATE["config"]["core_license_key"] = key
+        add_audit(u["username"], "CORE_LICENSE", "INFO", f"Aktivována licence: {key[:12]}...")
+        save_state(STATE, sync_hf=True)
+        return {"ok": True, "message": "Licence VaultGrid Core aktivována!"}
 
     app.include_router(router)
