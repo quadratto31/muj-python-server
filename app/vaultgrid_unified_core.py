@@ -9,6 +9,9 @@ from typing import Dict, Any
 from fastapi import APIRouter, Request, Response, HTTPException
 from fastapi.responses import PlainTextResponse
 
+# ==============================================================================
+# 1. LIQUID GLASS 3.0 DESIGN SYSTEM (CSS)
+# ==============================================================================
 UNIFIED_V3_CSS = r"""
 <style id="vg-unified-v3">
   :root { --vg-accent: #38bdf8; --vg-accent2: #6366f1; }
@@ -72,7 +75,6 @@ UNIFIED_V3_CSS = r"""
   }
   .vg-v3-nav-item:hover { background: rgba(56,189,248,0.16); border-color: rgba(56,189,248,0.4); color: #fff; }
 
-  /* PRODUKTOVÝ LAUNCHPAD NA DASHBOARDU */
   .vg-prod-suite {
     display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 18px;
   }
@@ -115,6 +117,9 @@ UNIFIED_V3_CSS = r"""
 </style>
 """
 
+# ==============================================================================
+# 2. UNIFIED V3 UI + 5-HUB NAVIGACE + LAUNCHPAD + OMNIBAR (JS)
+# ==============================================================================
 UNIFIED_V3_SCRIPT = r"""
 <div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
   <div id="vg-omnibar-box">
@@ -290,7 +295,7 @@ function initVaultGridV3UI() {
             '<div style="display:flex; gap:6px;"><button class="btn btn-sm btn-primary" onclick="openCoreInstallModal()">Nainstalovat Core</button><button class="btn btn-sm" onclick="openCoreLicenseModal()">Aktivovat licenci</button></div>' +
           '</div>' +
           '<div class="vg-prod-card">' +
-            '<div><span class="pill">MULTI-DEVICE</span><h3 style="margin:8px 0 4px;">📱 Aplikace pro Všechny Obrazovky</h3><div style="font-size:12.5px; color:var(--muted);">Virtuální disk V:\\\\ na Windows 11, Android/TV .APK, OS Desktop i VR.</div></div>' +
+            '<div><span class="pill">MULTI-DEVICE</span><h3 style="margin:8px 0 4px;">📱 Aplikace pro Všechny Obrazovky</h3><div style="font-size:12.5px; color:var(--muted);">Virtuální disk V:\\ na Windows 11, Android/TV .APK, OS Desktop i VR.</div></div>' +
             '<div style="display:flex; gap:6px;"><a class="btn btn-sm btn-primary" href="/api/agent/download-exe">Windows .EXE</a><a class="btn btn-sm" href="/api/agent/download-apk">Android .APK</a></div>' +
           '</div>' +
         '</div>' +
@@ -392,6 +397,9 @@ else initVaultGridV3UI();
 </script>
 """
 
+# ==============================================================================
+# 3. 1-CLICK BASH INSTALÁTOR PRO VAULTGRID CORE NODE
+# ==============================================================================
 CORE_INSTALL_SH = r"""#!/usr/bin/env bash
 set -euo pipefail
 echo "⚡ Instalace VaultGrid Core Node..."
@@ -407,6 +415,9 @@ echo "✅ VaultGrid Core připraven pro uzel ${NODE_ID}."
 """
 
 
+# ==============================================================================
+# 4. REGISTRACE ROUTERU & API
+# ==============================================================================
 def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
     router = APIRouter()
     STATE = ctx["STATE"]
@@ -419,7 +430,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
     @app.middleware("http")
     async def vg_unified_v3_middleware(request: Request, call_next):
         response = await call_next(request)
-        if request.url.path == "/" and "text/html" in (response.headers.get("content-type") or ""):
+        if request.url.path == "/" and response.status_code == 200 and "text/html" in (response.headers.get("content-type") or ""):
             body = b"".join([chunk async for chunk in response.body_iterator])
             txt = body.decode("utf-8", errors="ignore")
             if "vg-unified-v3" not in txt and "</head>" in txt:
