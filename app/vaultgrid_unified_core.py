@@ -4,407 +4,157 @@ import json
 import uuid
 import html
 import time
+import inspect
+import traceback
 import urllib.parse
 from typing import Dict, Any
 from fastapi import APIRouter, Request, Response, HTTPException
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
 # ==============================================================================
-# NOVÁ NATIVNÍ ŠABLONA VAULTGRID TITAN 3.0 (ČISTÉ ROZHRANÍ ZE SERVERU)
+# 1. LIQUID GLASS 3.0 DESIGN SYSTEM (CSS)
 # ==============================================================================
-WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
-<html lang="cs" data-theme="__THEME__">
-<head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <link rel="manifest" href="/manifest.json">
-  <title>__BRAND_MAIN__ — VaultGrid OS Titan 3.0</title>
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <style>__CSS__
-    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #060913; color: #f8fafc; margin: 0; }
-    .app-layout { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
-    @media (max-width: 980px) { .app-layout { grid-template-columns: 1fr; } }
+UNIFIED_V3_CSS = r"""
+<style id="vg-unified-v3">
+  :root { --vg-accent: #38bdf8; --vg-accent2: #6366f1; }
+  body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif !important; }
+  .app-layout { grid-template-columns: 256px 1fr !important; }
+  @media (max-width: 980px) { .app-layout { grid-template-columns: 1fr !important; } }
 
-    /* LEVÝ PANEL - 5 ČISTÝCH HUBŮ */
-    .sidebar {
-      background: linear-gradient(180deg, #0b111f 0%, #060912 100%);
-      border-right: 1px solid rgba(255,255,255,0.08); padding: 18px 14px;
-      display: flex; flex-direction: column; justify-content: space-between;
-      position: sticky; top: 0; height: 100vh; overflow-y: auto;
-    }
-    .vg-hub-btn {
-      display: flex; align-items: center; gap: 11px; padding: 11px 14px; border-radius: 12px;
-      color: #94a3b8; font-size: 13.5px; font-weight: 600; cursor: pointer;
-      margin-bottom: 5px; border: 1px solid transparent; transition: 0.15s;
-    }
-    .vg-hub-btn:hover { background: rgba(255,255,255,0.06); color: #fff; }
-    .vg-hub-btn.active {
-      background: linear-gradient(90deg, rgba(56,189,248,0.18), rgba(99,102,241,0.08));
-      color: #fff; border-color: rgba(56,189,248,0.45); box-shadow: inset 3px 0 0 #38bdf8;
-    }
+  .sidebar {
+    background: linear-gradient(180deg, #0b111f 0%, #060912 100%) !important;
+    border-right: 1px solid rgba(255,255,255,0.08) !important;
+    padding: 18px 14px !important;
+  }
+  [data-theme="light"] .sidebar { background: #ffffff !important; border-right: 1px solid rgba(15,23,42,0.08) !important; }
 
-    /* HORNÍ LIŠTA S OMNIBAREM */
-    .topbar {
-      background: rgba(9, 14, 26, 0.94); backdrop-filter: blur(22px);
-      border-bottom: 1px solid rgba(255,255,255,0.08); padding: 10px 22px;
-      display: flex; align-items: center; justify-content: space-between;
-      gap: 12px; flex-wrap: wrap; position: sticky; top: 0; z-index: 50;
-    }
-    .vg-v3-omnibar-btn {
-      display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-radius: 12px;
-      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
-      color: #94a3b8; font-size: 13px; cursor: pointer; min-width: 280px; transition: 0.15s;
-    }
-    .vg-v3-omnibar-btn:hover { background: rgba(255,255,255,0.11); border-color: #38bdf8; color: #fff; }
-    .vg-v3-kbd { padding: 2px 7px; border-radius: 6px; background: rgba(0,0,0,0.45); font-size: 11px; font-weight: 700; color: #cbd5e1; border: 1px solid rgba(255,255,255,0.14); }
+  .topbar {
+    display: flex !important; align-items: center !important; justify-content: space-between !important;
+    background: rgba(9, 14, 26, 0.92) !important; backdrop-filter: blur(22px) !important;
+    border-bottom: 1px solid rgba(255,255,255,0.08) !important; padding: 10px 22px !important;
+    gap: 12px !important; flex-wrap: wrap !important;
+  }
+  [data-theme="light"] .topbar { background: rgba(255,255,255,0.92) !important; }
 
-    .vg-v3-nav { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-    .vg-v3-nav-item {
-      display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 10px;
-      color: #94a3b8; text-decoration: none; font-size: 12.5px; font-weight: 600; cursor: pointer;
-      border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.04); transition: 0.14s; white-space: nowrap;
-    }
-    .vg-v3-nav-item:hover { background: rgba(56,189,248,0.16); border-color: rgba(56,189,248,0.4); color: #fff; }
+  .vg-v3-omnibar-btn {
+    display: flex; align-items: center; gap: 10px; padding: 8px 15px; border-radius: 12px;
+    background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
+    color: #94a3b8; font-size: 13px; cursor: pointer; min-width: 260px; transition: 0.15s;
+  }
+  .vg-v3-omnibar-btn:hover { background: rgba(255,255,255,0.11); border-color: var(--vg-accent); color: #fff; }
+  .vg-v3-kbd { padding: 2px 7px; border-radius: 6px; background: rgba(0,0,0,0.45); font-size: 11px; font-weight: 700; color: #cbd5e1; border: 1px solid rgba(255,255,255,0.14); }
 
-    /* HORNÍ PODZÁLOŽKY AKTIVNÍHO HUBU */
-    .vg-subtabs {
-      display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
-      padding: 8px; margin-bottom: 18px; border-radius: 14px;
-      background: rgba(16, 24, 44, 0.76); border: 1px solid rgba(255,255,255,0.1);
-    }
-    .vg-subtab {
-      padding: 7px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
-      color: #94a3b8; cursor: pointer; text-decoration: none; border: 1px solid transparent;
-      transition: 0.14s; display: inline-flex; align-items: center; gap: 6px;
-    }
-    .vg-subtab:hover { background: rgba(255,255,255,0.06); color: #fff; }
-    .vg-subtab.active { background: rgba(56,189,248,0.16); color: #38bdf8; border-color: rgba(56,189,248,0.4); }
+  .vg-hub-btn {
+    display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 11px;
+    color: var(--muted); font-size: 13.5px; font-weight: 600; cursor: pointer;
+    margin-bottom: 4px; border: 1px solid transparent; transition: 0.15s;
+  }
+  .vg-hub-btn:hover { background: rgba(255,255,255,0.06); color: var(--text); }
+  .vg-hub-btn.active {
+    background: linear-gradient(90deg, rgba(56,189,248,0.18), rgba(99,102,241,0.08));
+    color: #fff; border-color: rgba(56,189,248,0.45); box-shadow: inset 3px 0 0 var(--vg-accent);
+  }
+  [data-theme="light"] .vg-hub-btn.active { color: #0f172a; }
 
-    /* EMPIRE LAUNCHPAD */
-    .vg-prod-suite { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 18px; }
-    .vg-prod-card {
-      padding: 18px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);
-      background: linear-gradient(145deg, rgba(17,25,40,0.95), rgba(10,15,28,0.95));
-      display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
-    }
-    .vg-prod-card.hi { border-color: rgba(56,189,248,0.45); background: linear-gradient(145deg, rgba(56,189,248,0.12), rgba(17,25,40,0.95)); }
-    .vg-app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; margin-bottom: 20px; }
-    .vg-app-tile {
-      padding: 13px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.1); background: rgba(16, 24, 44, 0.76);
-      cursor: pointer; text-decoration: none; color: #f8fafc; transition: 0.14s; display: flex; flex-direction: column; gap: 4px;
-    }
-    .vg-app-tile:hover { border-color: #38bdf8; transform: translateY(-2px); background: rgba(56,189,248,0.08); }
+  .vg-subtabs {
+    display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+    padding: 8px; margin-bottom: 18px; border-radius: 14px;
+    background: var(--bg-card); border: 1px solid var(--border);
+  }
+  .vg-subtab {
+    padding: 7px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+    color: var(--muted); cursor: pointer; text-decoration: none; border: 1px solid transparent;
+    transition: 0.14s; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .vg-subtab:hover { background: var(--hover); color: var(--text); }
+  .vg-subtab.active { background: rgba(56,189,248,0.16); color: var(--vg-accent); border-color: rgba(56,189,248,0.4); }
 
-    /* OMNIBAR DIALOG */
-    #vg-omnibar-overlay {
-      position: fixed; inset: 0; background: rgba(2, 6, 17, 0.78); backdrop-filter: blur(12px);
-      display: none; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 10000;
-    }
-    #vg-omnibar-box {
-      width: 94%; max-width: 660px; background: #0e1628; border: 1px solid rgba(56,189,248,0.45);
-      border-radius: 20px; box-shadow: 0 28px 70px rgba(0,0,0,0.75); overflow: hidden; display: flex; flex-direction: column;
-    }
-    .vg-omni-input {
-      width: 100%; padding: 16px 20px; background: transparent; border: none; outline: none;
-      color: #f8fafc; font-size: 16px; font-family: inherit; border-bottom: 1px solid rgba(255,255,255,0.1);
-    }
-    .vg-omni-results { max-height: 380px; overflow-y: auto; padding: 10px; }
-    .vg-omni-item {
-      display: flex; align-items: center; justify-content: space-between; padding: 10px 14px;
-      border-radius: 10px; cursor: pointer; color: #e2e8f0; font-size: 13.5px; transition: 0.12s;
-    }
-    .vg-omni-item:hover, .vg-omni-item.sel { background: rgba(56,189,248,0.18); color: #fff; }
-    .vg-omni-sub { font-size: 11.5px; color: #94a3b8; }
-  </style>
-</head>
-<body onclick="closeCtxMenu()">
-  <div class="app-layout">
-    <!-- LEVÝ PANEL (5 ČISTÝCH HUBŮ) -->
-    <aside class="sidebar">
-      <div>
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; padding-bottom:12px; border-bottom:1px solid rgba(255,255,255,0.08);">
-          <div>
-            <div id="ui-brand" style="font-weight:800; font-size:16px;">__BRAND_MAIN__</div>
-            <div id="ui-sub" style="font-size:11px; color:#94a3b8;">__BRAND_SUB__</div>
-          </div>
-          <span class="pill pill-accent mono" id="ui-node">__NODE_ID__</span>
-        </div>
+  .vg-v3-nav { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .vg-v3-nav-item {
+    display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 10px;
+    color: #94a3b8; text-decoration: none; font-size: 12.5px; font-weight: 600; cursor: pointer;
+    border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.04); transition: 0.14s; white-space: nowrap;
+  }
+  .vg-v3-nav-item:hover { background: rgba(56,189,248,0.16); border-color: rgba(56,189,248,0.4); color: #fff; }
 
-        <div id="vg-hub-nav">
-          <div class="vg-hub-btn active" id="hub-btn-home" onclick="selectV3Hub('home')">
-            <span style="font-size:17px;">🏠</span><span>Přehled & Produkty</span>
-          </div>
-          <div class="vg-hub-btn" id="hub-btn-files" onclick="selectV3Hub('files')">
-            <span style="font-size:17px;">📁</span><span>VaultGrid Cloud</span>
-          </div>
-          <div class="vg-hub-btn" id="hub-btn-pc" onclick="selectV3Hub('pc')">
-            <span style="font-size:17px;">🖥️</span><span>VaultGrid Core & PC</span>
-          </div>
-          <div class="vg-hub-btn" id="hub-btn-media" onclick="selectV3Hub('media')">
-            <span style="font-size:17px;">🍿</span><span>Kino, Web & Byznys</span>
-          </div>
-          <div class="vg-hub-btn" id="hub-btn-sys" onclick="selectV3Hub('sys')">
-            <span style="font-size:17px;">🛡️</span><span>Bezpečnost & Systém</span>
-          </div>
-        </div>
+  .vg-prod-suite {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 18px;
+  }
+  .vg-prod-card {
+    padding: 18px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);
+    background: linear-gradient(145deg, rgba(17,25,40,0.95), rgba(10,15,28,0.95));
+    display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+  }
+  .vg-prod-card.hi { border-color: rgba(56,189,248,0.45); background: linear-gradient(145deg, rgba(56,189,248,0.12), rgba(17,25,40,0.95)); }
+  .vg-app-grid {
+    display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; margin-bottom: 20px;
+  }
+  .vg-app-tile {
+    padding: 13px; border-radius: 14px; border: 1px solid var(--border); background: var(--bg-card);
+    cursor: pointer; text-decoration: none; color: var(--text); transition: 0.14s; display: flex; flex-direction: column; gap: 4px;
+  }
+  .vg-app-tile:hover { border-color: var(--vg-accent); transform: translateY(-2px); background: rgba(56,189,248,0.08); }
 
-        <div class="sec-title" style="margin-top:20px;">Strom adresářů</div>
-        <div id="folder-tree" style="max-height:140px; overflow-y:auto;"></div>
-      </div>
+  .panel, .kpi-card, .vfs-card { border-radius: 16px !important; }
 
-      <div style="margin-top:14px;">
-        <div style="padding:12px; border-radius:12px; background:rgba(255,255,255,0.035); border:1px solid rgba(255,255,255,0.1); margin-bottom:10px;">
-          <div style="display:flex; justify-content:space-between; font-size:11.5px;">
-            <span style="color:#94a3b8;">Kapacita</span>
-            <strong id="ui-quota">0 MB</strong>
-          </div>
-          <div class="meter"><div class="meter-bar" id="ui-meter" style="width:4%;"></div></div>
-          <div style="display:flex; justify-content:space-between; font-size:10.5px; color:#94a3b8;">
-            <span>DB: <strong id="ui-sb-status" style="color:#10b981;">ONLINE</strong></span>
-            <span>Tarif: <strong id="ui-plan">ENTERPRISE</strong></span>
-          </div>
-        </div>
-        <button class="btn" style="width:100%;" onclick="logout()">Odhlásit se</button>
-      </div>
-    </aside>
+  #vg-omnibar-overlay {
+    position: fixed; inset: 0; background: rgba(2, 6, 17, 0.78); backdrop-filter: blur(12px);
+    display: none; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 10000;
+  }
+  #vg-omnibar-box {
+    width: 94%; max-width: 660px; background: #0e1628; border: 1px solid rgba(56,189,248,0.45);
+    border-radius: 20px; box-shadow: 0 28px 70px rgba(0,0,0,0.75); overflow: hidden; display: flex; flex-direction: column;
+  }
+  .vg-omni-input {
+    width: 100%; padding: 16px 20px; background: transparent; border: none; outline: none;
+    color: #f8fafc; font-size: 16px; font-family: inherit; border-bottom: 1px solid rgba(255,255,255,0.1);
+  }
+  .vg-omni-results { max-height: 380px; overflow-y: auto; padding: 10px; }
+  .vg-omni-item {
+    display: flex; align-items: center; justify-content: space-between; padding: 10px 14px;
+    border-radius: 10px; cursor: pointer; color: #e2e8f0; font-size: 13.5px; transition: 0.12s;
+  }
+  .vg-omni-item:hover, .vg-omni-item.sel { background: rgba(56,189,248,0.18); color: #fff; }
+  .vg-omni-sub { font-size: 11.5px; color: #94a3b8; }
+</style>
+"""
 
-    <!-- HLAVNÍ ČÁST -->
-    <div class="main-col">
-      <header class="topbar">
-        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-          <div class="vg-v3-omnibar-btn" onclick="openOmnibar()">
-            <span>🔍 Omnibar — Hledat & Spustit...</span>
-            <span class="vg-v3-kbd" style="margin-left:auto;">Ctrl+K</span>
-          </div>
-        </div>
-        <div class="vg-v3-nav">
-          <span class="pill pill-ok" id="ui-user-pill" style="display:none;">Admin</span>
-          <a class="vg-v3-nav-item" href="/desktop">✨ OS Desktop</a>
-          <a class="vg-v3-nav-item" href="/my-pc">🖥️ Moje PC</a>
-          <a class="vg-v3-nav-item" href="/tv">📺 TV Kino</a>
-          <a class="vg-v3-nav-item" href="/vr">🥽 VR OS</a>
-          <a class="vg-v3-nav-item" href="/meet">🎥 Meet</a>
-          <a class="vg-v3-nav-item" href="/commerce">🛒 E-Shop</a>
-          <a class="vg-v3-nav-item" href="/security" style="color:#34d399;">🛡️ A+</a>
-          <a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
-        </div>
-      </header>
-
-      <main class="panel workspace" style="padding:22px;">
-        <div id="vg-v3-subtabs" class="vg-subtabs"></div>
-
-        <!-- 0. DASHBOARD S PRODUKTOVÝM LAUNCHPADEM -->
-        <section class="view active" id="v-dashboard">
-          <div class="vg-prod-suite">
-            <div class="vg-prod-card hi">
-              <div>
-                <span class="pill pill-ok">BETA 0 Kč ZDARMA</span>
-                <h3 style="margin:8px 0 4px;">☁️ VaultGrid Cloud</h3>
-                <div style="font-size:12.5px; color:#94a3b8;">Spravovaný cloud (50GB Chunked, RAID-1, AI, WORM zálohy).</div>
-              </div>
-              <div style="display:flex; gap:6px;">
-                <button class="btn btn-sm btn-primary" onclick="goView('files')">Otevřít VFS</button>
-                <button class="btn btn-sm" onclick="goView('fleet')">Flotila</button>
-              </div>
-            </div>
-            <div class="vg-prod-card">
-              <div>
-                <span class="pill pill-accent">VLASTNÍ HARDWARE</span>
-                <h3 style="margin:8px 0 4px;">🖥️ VaultGrid Core (Pro vaše PC)</h3>
-                <div style="font-size:12.5px; color:#94a3b8;">Přeměňte vlastní PC/server na privátní cloud bez placení za gigabajty.</div>
-              </div>
-              <div style="display:flex; gap:6px;">
-                <button class="btn btn-sm btn-primary" onclick="openCoreInstallModal()">Nainstalovat Core</button>
-                <button class="btn btn-sm" onclick="openCoreLicenseModal()">Aktivovat licenci</button>
-              </div>
-            </div>
-            <div class="vg-prod-card">
-              <div>
-                <span class="pill">MULTI-DEVICE</span>
-                <h3 style="margin:8px 0 4px;">📱 Klientské Aplikace</h3>
-                <div style="font-size:12.5px; color:#94a3b8;">Virtuální disk V:\ na Windows 11, Android/TV .APK, Desktop i VR.</div>
-              </div>
-              <div style="display:flex; gap:6px;">
-                <a class="btn btn-sm btn-primary" href="/api/agent/download-exe">Windows .EXE</a>
-                <a class="btn btn-sm" href="/api/agent/download-apk">Android .APK</a>
-              </div>
-            </div>
-          </div>
-
-          <div class="vg-app-grid">
-            <a class="vg-app-tile" href="/my-pc"><strong>🖥️ Moje PC</strong><span style="font-size:11.5px;color:#94a3b8;">TeamViewer & WoL</span></a>
-            <a class="vg-app-tile" href="/meet"><strong>🎥 VaultGrid Meet</strong><span style="font-size:11.5px;color:#94a3b8;">Videohovory bez limitu</span></a>
-            <a class="vg-app-tile" href="/commerce"><strong>🛒 E-Shop Engine</strong><span style="font-size:11.5px;color:#94a3b8;">Prodej ze složky VFS</span></a>
-            <a class="vg-app-tile" href="/tv"><strong>📺 Smart TV Kino</strong><span style="font-size:11.5px;color:#94a3b8;">Filmy & Watch Party</span></a>
-            <a class="vg-app-tile" href="/astra"><strong>🧠 Astra Kamera AI</strong><span style="font-size:11.5px;color:#94a3b8;">AI vidění & učitel</span></a>
-            <a class="vg-app-tile" href="/security"><strong>🛡️ Security Shield</strong><span style="font-size:11.5px;color:#94a3b8;">WAF A+ & Audit</span></a>
-          </div>
-
-          <div class="kpi-grid">
-            <div class="kpi-card"><div style="font-size:11.5px; color:#94a3b8;">Využité úložiště</div><div class="kpi-val" id="dash-storage">0 MB</div><div style="font-size:11.5px; color:#38bdf8;" id="dash-quota-sub">Kvóta tarifu</div></div>
-            <div class="kpi-card"><div style="font-size:11.5px; color:#94a3b8;">Uživatelé v Supabase</div><div class="kpi-val" id="dash-users">0</div><div style="font-size:11.5px; color:#10b981;" id="dash-sb-sub">Databáze připojena</div></div>
-            <div class="kpi-card"><div style="font-size:11.5px; color:#94a3b8;">Položky ve VFS</div><div class="kpi-val" id="dash-files">0</div><div style="font-size:11.5px; color:#94a3b8;">Složky a soubory</div></div>
-            <div class="kpi-card"><div style="font-size:11.5px; color:#94a3b8;">Uzel & Jádro OTA</div><div class="kpi-val mono" style="font-size:18px;" id="dash-node">master</div><div style="font-size:11.5px; color:#38bdf8;" id="dash-ota">v31.0.0-titan</div></div>
-          </div>
-
-          <div class="dash-split">
-            <div class="kpi-card">
-              <h3 style="margin:0 0 10px; font-size:15px;">Systémové služby (OMV Daemons)</h3>
-              <table>
-                <thead><tr><th>Služba</th><th>Endpoint</th><th>Stav</th></tr></thead>
-                <tbody>
-                  <tr><td><strong>Supabase Auth & DB</strong></td><td class="mono">users / vfs_items</td><td><span class="pill pill-ok" id="svc-sb">BĚŽÍ</span></td></tr>
-                  <tr><td><strong>Hugging Face Storage</strong></td><td class="mono" id="svc-hf-repo">dataset</td><td><span class="pill pill-ok" id="svc-hf">PŘIPOJENO</span></td></tr>
-                  <tr><td><strong>Cold Start Blob Sync</strong></td><td class="mono">/tmp/vaultgrid_blobs</td><td><span class="pill pill-ok" id="svc-cold">OK</span></td></tr>
-                  <tr><td><strong>WebDAV Server (Win11)</strong></td><td class="mono">/webdav/</td><td><span class="pill pill-ok">AKTIVNÍ</span></td></tr>
-                  <tr><td><strong>UniFi Fleet Control</strong></td><td class="mono">/api/fleet/heartbeat</td><td><span class="pill pill-accent" id="svc-fleet">MASTER NOC</span></td></tr>
-                </tbody>
-              </table>
-            </div>
-            <div class="kpi-card">
-              <h3 style="margin:0 0 10px; font-size:15px;">Poslední události & Audit Log</h3>
-              <div id="dash-audit" style="max-height:260px; overflow-y:auto; font-size:12px; color:#94a3b8;"></div>
-            </div>
-          </div>
-        </section>
-
-        <!-- 1. VFS SPRÁVCE SOUBORŮ -->
-        <section class="view" id="v-files">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-            <div>
-              <h2 style="margin:0; font-size:20px;">Správce souborů (VaultGrid VFS)</h2>
-              <div id="vfs-crumb" style="font-size:12px; color:#94a3b8; margin-top:3px;">/ (Kořenový adresář)</div>
-            </div>
-            <div style="display:flex; gap:7px; flex-wrap:wrap;">
-              <button class="btn" id="btn-vfs-up" onclick="vfsGoUp()" style="display:none;">O úroveň výš</button>
-              <button class="btn" onclick="toggleViewMode()" id="btn-view-mode">Pohled: Mřížka</button>
-              <button class="btn" onclick="openNewFolderModal()">+ Nová složka</button>
-              <button class="btn" onclick="openNewFileModal()">+ Nový soubor</button>
-              <label class="btn btn-primary" style="cursor:pointer;">
-                Nahrát soubory
-                <input type="file" multiple style="display:none;" onchange="uploadFiles(this.files)">
-              </label>
-            </div>
-          </div>
-          <div class="batch-bar" id="batch-bar">
-            <span style="font-size:12.5px;"><strong id="batch-count">0</strong> vybraných položek</span>
-            <div style="display:flex; gap:7px; flex-wrap:wrap;">
-              <button class="btn" onclick="batchSetAcl('public')">Public</button>
-              <button class="btn" onclick="batchSetAcl('private')">Private</button>
-              <button class="btn" onclick="openBatchMoveModal()">Přesunout</button>
-              <button class="btn btn-danger" onclick="batchTrash()">Do koše</button>
-              <button class="btn" onclick="clearSelection()">Zrušit</button>
-            </div>
-          </div>
-          <div class="drop-area" id="drop-area" style="margin-top:12px;">Přetáhněte sem soubory nebo klikněte pravým tlačítkem pro kontextové menu</div>
-          <div class="fm-split">
-            <div id="vfs-container"></div>
-            <div class="inspector-box" id="vfs-inspector"><div style="font-size:12px; color:#94a3b8;">Klikněte na soubor pro detaily.</div></div>
-          </div>
-        </section>
-
-        <!-- 2. KOŠ -->
-        <section class="view" id="v-trash">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
-            <h2>Koš obnovení</h2><button class="btn btn-danger" onclick="emptyTrash()">Vysypat koš</button>
-          </div>
-          <div class="vfs-grid" id="trash-grid"></div>
-        </section>
-
-        <!-- 3. STUDIO -->
-        <section class="view" id="v-studio">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
-            <h2>Code & Live Web Studio</h2>
-            <div style="display:flex; gap:7px; align-items:center;">
-              <select id="studio-sel" style="width:185px;" onchange="openStudioTab(this.value)"></select>
-              <button class="btn btn-primary" onclick="saveStudio()">Uložit & Publikovat</button>
-              <a class="btn" id="studio-url" href="#" target="_blank">Živý web</a>
-            </div>
-          </div>
-          <div class="tab-bar" id="studio-tabs"></div>
-          <div class="studio-grid">
-            <textarea class="input editor-box" id="studio-code" oninput="onStudioEdit()"></textarea>
-            <div class="preview-wrap"><iframe class="preview-box" id="studio-frame"></iframe></div>
-          </div>
-        </section>
-
-        <!-- 4. ROOT KONZOLE -->
-        <section class="view" id="v-terminal">
-          <h2>Root Command Konzole</h2>
-          <div class="terminal-box" id="cli-out">VaultGrid OS Titan Root Shell\nNapište 'help' pro seznam příkazů.\n\n</div>
-          <div style="display:flex; gap:8px; margin-top:10px;">
-            <input class="input mono" id="cli-in" placeholder="root@vaultgrid:~# ls" onkeydown="cliKey(event)">
-            <button class="btn btn-primary" onclick="runCli()">Spustit</button>
-          </div>
-        </section>
-
-        <!-- 5. UŽIVATELÉ -->
-        <section class="view" id="v-users">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-            <h2>Správa uživatelů a rolí (Supabase)</h2>
-            <button class="btn btn-primary" onclick="openAddUserModal()">+ Nový uživatel v Supabase</button>
-          </div>
-          <div style="overflow-x:auto;">
-            <table><thead><tr><th>Uživatel</th><th>E-mail</th><th>Role</th><th>Zdroj</th><th>Změna role</th></tr></thead><tbody id="users-tbody"></tbody></table>
-          </div>
-        </section>
-
-        <!-- 6. TARIFY -->
-        <section class="view" id="v-plans">
-          <h2 style="margin:0 0 14px;">Předplatné, kvóty a aktivní moduly (Beta 0 Kč)</h2>
-          <div class="kpi-grid" id="plans-grid"></div>
-        </section>
-
-        <!-- 7. UNIFI FLEET CONTROL -->
-        <section class="view" id="v-fleet">
-          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-            <h2>UniFi Fleet Control — Centrální správa flotily</h2>
-            <div style="display:flex; gap:8px;">
-              <button class="btn" onclick="openOtaModal()">Vydat OTA aktualizaci</button>
-              <button class="btn btn-primary" onclick="openProvisionModal()">+ Nasadit nový server</button>
-            </div>
-          </div>
-          <div class="kpi-grid" id="fleet-grid" style="margin-top:14px;"></div>
-        </section>
-
-        <!-- 8. NASTAVENÍ -->
-        <section class="view" id="v-settings">
-          <h2>Nastavení účtu & OTA</h2>
-          <div class="kpi-grid">
-            <div class="kpi-card">
-              <h3>Osobní předvolby</h3>
-              <div style="margin-bottom:10px;"><label style="font-size:12px; color:#94a3b8;">Zobrazované jméno</label><input class="input" id="set-name"></div>
-              <div style="margin-bottom:14px;"><label style="font-size:12px; color:#94a3b8;">4místný PIN trezoru</label><input class="input" id="set-pin" maxlength="4"></div>
-              <button class="btn btn-primary" onclick="saveProfile()">Uložit nastavení</button>
-            </div>
-            <div class="kpi-card">
-              <h3>OTA Jádro</h3>
-              <p style="font-size:13px; color:#94a3b8;">Verze: <strong id="ota-ver-lbl" class="mono">31.0.0-titan</strong></p>
-              <button class="btn btn-primary" onclick="syncOta()">Zkontrolovat OTA</button>
-            </div>
-          </div>
-        </section>
-      </main>
-    </div>
+# ==============================================================================
+# 2. UNIFIED V3 UI + 5-HUB NAVIGACE + LAUNCHPAD + OMNIBAR (JS)
+# ==============================================================================
+UNIFIED_V3_SCRIPT = r"""
+<div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
+  <div id="vg-omnibar-box">
+    <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, příkazy, AI, PC, filmy..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
+    <div class="vg-omni-results" id="vg-omni-results"></div>
   </div>
-
-  <div class="modal-bg" id="modal-bg" onclick="if(event.target===this) closeModal()"><div class="panel modal-card" id="modal-body"></div></div>
-  <div class="ctx-menu" id="ctx-menu"></div>
-  <div class="toast-stack" id="toast-stack"></div>
-
-  <!-- OMNIBAR -->
-  <div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
-    <div id="vg-omnibar-box">
-      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, příkazy, AI, PC, filmy..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
-      <div class="vg-omni-results" id="vg-omni-results"></div>
-    </div>
-  </div>
-
-  <script>
-    __MAIN_JS__
-
-    // Sjednocené V3 funkce pro Omnibar a Huby
+</div>
+<script>
+function initVaultGridV3UI() {
+  try {
     function _esc(s) { return String(s ?? '').replace(/[&<>"']/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+    var topbar = document.querySelector('.topbar');
+    if (topbar) {
+      topbar.innerHTML =
+        '<div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">' +
+          '<div class="vg-v3-omnibar-btn" onclick="openOmnibar()">' +
+            '<span>🔍 Omnibar — Hledat & Akce...</span>' +
+            '<span class="vg-v3-kbd" style="margin-left:auto;">Ctrl+K</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="vg-v3-nav">' +
+          '<span class="pill pill-ok" id="ui-user-pill" style="display:none;">Admin</span>' +
+          '<a class="vg-v3-nav-item" href="/desktop">✨ OS Desktop</a>' +
+          '<a class="vg-v3-nav-item" href="/my-pc">🖥️ Moje PC</a>' +
+          '<a class="vg-v3-nav-item" href="/tv">📺 TV Kino</a>' +
+          '<a class="vg-v3-nav-item" href="/vr">🥽 VR OS</a>' +
+          '<a class="vg-v3-nav-item" href="/meet">🎥 Meet</a>' +
+          '<a class="vg-v3-nav-item" href="/commerce">🛒 E-Shop</a>' +
+          '<a class="vg-v3-nav-item" href="/security" style="color:#34d399;">🛡️ A+</a>' +
+          '<a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>' +
+        '</div>';
+    }
 
     var HUBS = [
       {
@@ -557,9 +307,12 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
     };
 
     renderV3Subtabs('home', 'dashboard');
-  </script>
-</body>
-</html>
+  } catch (ex) { console.error('V3 init error:', ex); }
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initVaultGridV3UI);
+else initVaultGridV3UI();
+</script>
 """
 
 CORE_INSTALL_SH = r"""#!/usr/bin/env bash
@@ -590,7 +343,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
     add_audit = ctx["add_audit"]
     now_iso = ctx["now_iso"]
 
-    # Odstraní VŠECHNY staré varianty routy '/' v celém FastAPI!
+    # Odstraní VŠECHNY staré varianty routy '/' v celém FastAPI
     app.router.routes[:] = [
         r for r in app.router.routes
         if not (getattr(r, "path", None) == "/" and "GET" in (getattr(r, "methods", set()) or set()))
@@ -600,44 +353,66 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
     @app.get("/", response_class=HTMLResponse)
     def titan_v3_index(request: Request):
         import main as _m
-        if not _m.IS_MASTER_NODE and not STATE["config"].get("setup_completed", False):
-            from fastapi.responses import RedirectResponse
-            return RedirectResponse(url="/setup", status_code=302)
+        try:
+            is_master = getattr(_m, "IS_MASTER_NODE", True)
+            if not is_master and not STATE.get("config", {}).get("setup_completed", False):
+                from fastapi.responses import RedirectResponse
+                return RedirectResponse(url="/setup", status_code=302)
 
-        user = current_user(request)
-        if not user:
-            # Původní čistý přihlašovací formulář
-            logo_url = STATE["config"].get("brand_logo_url", "")
-            logo_html = f'<img src="{html.escape(logo_url)}" style="width:36px;height:36px;border-radius:9px;object-fit:cover;">' if logo_url else ""
-            return HTMLResponse(
-                _m.LOGIN_HTML
-                .replace("__CSS__", _m._render_css())
-                .replace("__THEME__", html.escape(STATE["config"].get("theme", "dark")))
-                .replace("__BRAND_MAIN__", html.escape(STATE["config"].get("instance_name", _m.DEFAULT_INSTANCE_NAME)))
-                .replace("__BRAND_SUB__", html.escape(STATE["config"].get("edition_tag", _m.DEFAULT_EDITION_TAG)))
-                .replace("__BRAND_LOGO__", logo_html)
-                .replace("__NODE_ID__", html.escape(_m.NODE_ID))
+            user = current_user(request)
+            def_name = getattr(_m, "DEFAULT_INSTANCE_NAME", "VaultGrid Cloud")
+            def_tag = getattr(_m, "DEFAULT_EDITION_TAG", "APEX Titan OS")
+            nid = getattr(_m, "NODE_ID", "master")
+
+            # Získání CSS bezpečně bez pádu na AttributeError
+            css = ""
+            if hasattr(_m, "_render_css"):
+                try: css = _m._render_css()
+                except Exception: pass
+            if not css and hasattr(_m, "UNIFIED_CSS"):
+                css = _m.UNIFIED_CSS
+            if not css and hasattr(_m, "CLASSIC_OMV_GLASS_CSS"):
+                css = _m.CLASSIC_OMV_GLASS_CSS
+
+            if not user:
+                logo_url = STATE.get("config", {}).get("brand_logo_url", "")
+                logo_html = f'<img src="{html.escape(logo_url)}" style="width:36px;height:36px;border-radius:9px;object-fit:cover;">' if logo_url else ""
+                login_tpl = getattr(_m, "LOGIN_HTML", "<h2>Přihlášení</h2>")
+                return HTMLResponse(
+                    login_tpl
+                    .replace("__CSS__", css)
+                    .replace("__THEME__", html.escape(STATE.get("config", {}).get("theme", "dark")))
+                    .replace("__BRAND_MAIN__", html.escape(STATE.get("config", {}).get("instance_name", def_name)))
+                    .replace("__BRAND_SUB__", html.escape(STATE.get("config", {}).get("edition_tag", def_tag)))
+                    .replace("__BRAND_LOGO__", logo_html)
+                    .replace("__NODE_ID__", html.escape(nid))
+                )
+
+            boot = _m.build_bootstrap(user)
+            raw_ws = getattr(_m, "WORKSTATION_HTML", "")
+            js_start = raw_ws.find("<script>")
+            js_end = raw_ws.rfind("</script>")
+            main_js = raw_ws[js_start + 8:js_end] if (js_start != -1 and js_end != -1) else ""
+
+            safe_json_fn = getattr(_m, "safe_json_for_html", lambda x: json.dumps(x, default=str))
+
+            page = (
+                WORKSTATION_V3_HTML
+                .replace("__CSS__", css)
+                .replace("__THEME__", html.escape(user.get("theme") or STATE.get("config", {}).get("theme", "dark")))
+                .replace("__BRAND_MAIN__", html.escape(STATE.get("config", {}).get("instance_name", def_name)))
+                .replace("__BRAND_SUB__", html.escape(STATE.get("config", {}).get("edition_tag", def_tag)))
+                .replace("__NODE_ID__", html.escape(nid))
+                .replace("__MAIN_JS__", main_js)
+                .replace("__BOOTSTRAP_JSON__", safe_json_fn(boot))
             )
-
-        boot = _m.build_bootstrap(user)
-
-        # Vytáhne původní JS kód z WORKSTATION_HTML bezpečně
-        raw_ws = _m.WORKSTATION_HTML
-        js_start = raw_ws.find("<script>")
-        js_end = raw_ws.rfind("</script>")
-        main_js = raw_ws[js_start + 8:js_end] if (js_start != -1 and js_end != -1) else ""
-
-        page = (
-            WORKSTATION_V3_HTML
-            .replace("__CSS__", _m.CLASSIC_OMV_GLASS_CSS)
-            .replace("__THEME__", html.escape(user.get("theme") or STATE["config"].get("theme", "dark")))
-            .replace("__BRAND_MAIN__", html.escape(STATE["config"].get("instance_name", _m.DEFAULT_INSTANCE_NAME)))
-            .replace("__BRAND_SUB__", html.escape(STATE["config"].get("edition_tag", _m.DEFAULT_EDITION_TAG)))
-            .replace("__NODE_ID__", html.escape(_m.NODE_ID))
-            .replace("__MAIN_JS__", main_js)
-            .replace("__BOOTSTRAP_JSON__", _m.safe_json_for_html(boot))
-        )
-        return HTMLResponse(page)
+            return HTMLResponse(page)
+        except Exception as exc:
+            trace = traceback.format_exc()
+            return HTMLResponse(
+                f"<pre style='color:#ef4444;background:#060a12;padding:30px;font-size:14px;font-family:monospace;'><h1>500 Error v VaultGrid V3</h1>{html.escape(trace)}</pre>",
+                status_code=500
+            )
 
     @router.get("/api/unified/omni-search")
     def omni_search(request: Request, q: str = ""):
