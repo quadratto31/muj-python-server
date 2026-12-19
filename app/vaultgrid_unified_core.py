@@ -123,35 +123,35 @@ UNIFIED_V3_SCRIPT = r"""
   </div>
 </div>
 <script>
-document.addEventListener('DOMContentLoaded', function() {
+function initVaultGridV3UI() {
   try {
     function _esc(s) { return String(s ?? '').replace(/[&<>"']/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
 
-    // 1. ČISTÝ TOPBAR (OMNIBAR + REŽIMY)
-    const topbar = document.querySelector('.topbar');
+    // 1. ČISTÝ TOPBAR (OMNIBAR + REŽIMY + SKRYTÉ #ui-user-pill PRO KOMPATIBILITU)
+    var topbar = document.querySelector('.topbar');
     if (topbar) {
-      topbar.innerHTML = `
-        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
-          <div class="vg-v3-omnibar-btn" onclick="openOmnibar()">
-            <span>🔍 Omnibar — Hledat & Spustit...</span>
-            <span class="vg-v3-kbd" style="margin-left:auto;">Ctrl+K</span>
-          </div>
-        </div>
-        <div class="vg-v3-nav">
-          <a class="vg-v3-nav-item" href="/desktop">✨ OS Desktop</a>
-          <a class="vg-v3-nav-item" href="/my-pc">🖥️ Moje PC</a>
-          <a class="vg-v3-nav-item" href="/tv">📺 TV Kino</a>
-          <a class="vg-v3-nav-item" href="/vr">🥽 VR OS</a>
-          <a class="vg-v3-nav-item" href="/meet">🎥 Meet</a>
-          <a class="vg-v3-nav-item" href="/commerce">🛒 E-Shop</a>
-          <a class="vg-v3-nav-item" href="/security" style="color:#34d399;">🛡️ A+</a>
-          <a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
-        </div>
-      `;
+      topbar.innerHTML =
+        '<div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">' +
+          '<div class="vg-v3-omnibar-btn" onclick="openOmnibar()">' +
+            '<span>🔍 Omnibar — Hledat & Akce...</span>' +
+            '<span class="vg-v3-kbd" style="margin-left:auto;">Ctrl+K</span>' +
+          '</div>' +
+        '</div>' +
+        '<div class="vg-v3-nav">' +
+          '<span class="pill pill-ok" id="ui-user-pill" style="display:none;">Admin</span>' +
+          '<a class="vg-v3-nav-item" href="/desktop">✨ OS Desktop</a>' +
+          '<a class="vg-v3-nav-item" href="/my-pc">🖥️ Moje PC</a>' +
+          '<a class="vg-v3-nav-item" href="/tv">📺 TV Kino</a>' +
+          '<a class="vg-v3-nav-item" href="/vr">🥽 VR OS</a>' +
+          '<a class="vg-v3-nav-item" href="/meet">🎥 Meet</a>' +
+          '<a class="vg-v3-nav-item" href="/commerce">🛒 E-Shop</a>' +
+          '<a class="vg-v3-nav-item" href="/security" style="color:#34d399;">🛡️ A+</a>' +
+          '<a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>' +
+        '</div>';
     }
 
     // 2. PŘEBUDUJE LEVÉ MENU NA 5 PŘEHLEDNÝCH HUBŮ + HORNÍ SUBTABS
-    const HUBS = [
+    var HUBS = [
       {
         id: 'home', icon: '🏠', label: 'Přehled & Produkty',
         tabs: [
@@ -216,31 +216,30 @@ document.addEventListener('DOMContentLoaded', function() {
       }
     ];
 
-    const sidebarFirst = document.querySelector('.sidebar > div:first-child');
-    if (sidebarFirst) {
-      const brandHeader = sidebarFirst.firstElementChild;
-      const treeTitle = Array.from(sidebarFirst.querySelectorAll('.sec-title')).find(function(e) { return e.textContent.includes('Strom'); });
-      const treeBox = document.getElementById('folder-tree');
+    var sidebarFirst = document.querySelector('.sidebar > div:first-child');
+    if (sidebarFirst && !document.getElementById('vg-hub-nav')) {
+      var brandHeader = sidebarFirst.firstElementChild;
+      var treeTitle = Array.from(sidebarFirst.querySelectorAll('.sec-title')).find(function(e) { return e.textContent.indexOf('Strom') !== -1; });
+      var treeBox = document.getElementById('folder-tree');
 
       Array.from(sidebarFirst.children).forEach(function(ch) {
         if (ch !== brandHeader && ch !== treeTitle && ch !== treeBox) ch.remove();
       });
 
-      const hubBox = document.createElement('div');
+      var hubBox = document.createElement('div');
       hubBox.id = 'vg-hub-nav';
       hubBox.style.marginTop = '14px';
       hubBox.innerHTML = HUBS.map(function(h) {
-        return `<div class="vg-hub-btn ${h.id==='home'?'active':''}" id="hub-btn-${h.id}" onclick="selectV3Hub('${h.id}')">
-          <span style="font-size:17px;">${h.icon}</span><span>${h.label}</span>
-        </div>`;
+        return '<div class="vg-hub-btn ' + (h.id === 'home' ? 'active' : '') + '" id="hub-btn-' + h.id + '" onclick="selectV3Hub(\'' + h.id + '\')">' +
+          '<span style="font-size:17px;">' + h.icon + '</span><span>' + h.label + '</span></div>';
       }).join('');
 
       if (treeTitle) sidebarFirst.insertBefore(hubBox, treeTitle);
       else sidebarFirst.appendChild(hubBox);
     }
 
-    const ws = document.querySelector('.workspace');
-    let subBar = document.getElementById('vg-v3-subtabs');
+    var ws = document.querySelector('.workspace');
+    var subBar = document.getElementById('vg-v3-subtabs');
     if (ws && !subBar) {
       subBar = document.createElement('div');
       subBar.id = 'vg-v3-subtabs';
@@ -250,110 +249,97 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function renderV3Subtabs(hubId, activeView) {
       if (!subBar) return;
-      const hub = HUBS.find(function(h) { return h.id === hubId; }) || HUBS[0];
-      const isMaster = (window.BOOT && BOOT.config && (BOOT.config.is_master || String((BOOT.user||{}).role).toUpperCase() === 'SUPERADMIN'));
+      var hub = HUBS.find(function(h) { return h.id === hubId; }) || HUBS[0];
+      var bObj = (typeof BOOT !== 'undefined') ? BOOT : null;
+      var isMaster = (bObj && bObj.config && (bObj.config.is_master || String((bObj.user || {}).role).toUpperCase() === 'SUPERADMIN'));
       subBar.innerHTML = hub.tabs.filter(function(t) { return !t.masterOnly || isMaster; }).map(function(t) {
-        if (t.type === 'link') return `<a class="vg-subtab" href="${t.href}">${t.label} ↗</a>`;
-        return `<div class="vg-subtab ${t.target===activeView?'active':''}" onclick="goView('${t.target}')">${t.label}</div>`;
+        if (t.type === 'link') return '<a class="vg-subtab" href="' + t.href + '">' + t.label + ' ↗</a>';
+        return '<div class="vg-subtab ' + (t.target === activeView ? 'active' : '') + '" onclick="goView(\'' + t.target + '\')">' + t.label + '</div>';
       }).join('');
     }
 
     window.selectV3Hub = function(hubId) {
-      const hub = HUBS.find(function(h) { return h.id === hubId; }) || HUBS[0];
-      const firstView = hub.tabs.find(function(t) { return t.type === 'view'; });
+      var hub = HUBS.find(function(h) { return h.id === hubId; }) || HUBS[0];
+      var firstView = hub.tabs.find(function(t) { return t.type === 'view'; });
       if (firstView && typeof goView === 'function') goView(firstView.target);
       else renderV3Subtabs(hubId, '');
     };
 
-    const origGoView = window.goView;
+    var origGoView = window.goView;
     window.goView = function(v) {
       if (typeof origGoView === 'function') origGoView(v);
-      const ownerHub = HUBS.find(function(h) { return h.tabs.some(function(t) { return t.type === 'view' && t.target === v; }); }) || HUBS[0];
+      var ownerHub = HUBS.find(function(h) { return h.tabs.some(function(t) { return t.type === 'view' && t.target === v; }); }) || HUBS[0];
       document.querySelectorAll('.vg-hub-btn').forEach(function(b) { b.classList.toggle('active', b.id === 'hub-btn-' + ownerHub.id); });
       renderV3Subtabs(ownerHub.id, v);
     };
     renderV3Subtabs('home', 'dashboard');
 
     // 3. PRODUKTOVÝ LAUNCHPAD & VAULTGRID CORE LICENCE NA DASHBOARD
-    const dash = document.getElementById('v-dashboard');
+    var dash = document.getElementById('v-dashboard');
     if (dash && !document.getElementById('vg-empire-suite')) {
-      const suite = document.createElement('div');
+      var suite = document.createElement('div');
       suite.id = 'vg-empire-suite';
-      suite.innerHTML = `
-        <div class="vg-prod-suite">
-          <div class="vg-prod-card hi">
-            <div>
-              <span class="pill pill-ok">BETA 0 Kč ZDARMA</span>
-              <h3 style="margin:8px 0 4px;">☁️ VaultGrid Cloud</h3>
-              <div style="font-size:12.5px; color:var(--muted);">Spravovaný cloud (50GB Chunked, RAID-1, AI, WORM zálohy, školy & firmy).</div>
-            </div>
-            <div style="display:flex; gap:6px;"><button class="btn btn-sm btn-primary" onclick="goView('files')">Otevřít VFS</button><button class="btn btn-sm" onclick="goView('fleet')">Flotila</button></div>
-          </div>
-          <div class="vg-prod-card">
-            <div>
-              <span class="pill pill-accent">VLASTNÍ HARDWARE</span>
-              <h3 style="margin:8px 0 4px;">🖥️ VaultGrid Core (Pro vaše PC)</h3>
-              <div style="font-size:12.5px; color:var(--muted);">Přeměňte vlastní PC/server na privátní cloud bez placení za gigabajty.</div>
-            </div>
-            <div style="display:flex; gap:6px;"><button class="btn btn-sm btn-primary" onclick="openCoreInstallModal()">Nainstalovat Core</button><button class="btn btn-sm" onclick="openCoreLicenseModal()">Aktivovat licenci</button></div>
-          </div>
-          <div class="vg-prod-card">
-            <div>
-              <span class="pill">MULTI-DEVICE</span>
-              <h3 style="margin:8px 0 4px;">📱 Aplikace pro Všechny Obrazovky</h3>
-              <div style="font-size:12.5px; color:var(--muted);">Virtuální disk V:\\ na Windows 11, Android/TV .APK, OS Desktop i VR.</div>
-            </div>
-            <div style="display:flex; gap:6px;"><a class="btn btn-sm btn-primary" href="/api/agent/download-exe">Windows .EXE</a><a class="btn btn-sm" href="/api/agent/download-apk">Android .APK</a></div>
-          </div>
-        </div>
-
-        <div class="vg-app-grid">
-          <a class="vg-app-tile" href="/my-pc"><strong>🖥️ Moje PC</strong><span style="font-size:11.5px;color:var(--muted);">TeamViewer & Wake-on-LAN</span></a>
-          <a class="vg-app-tile" href="/meet"><strong>🎥 VaultGrid Meet</strong><span style="font-size:11.5px;color:var(--muted);">Videohovory bez limitu</span></a>
-          <a class="vg-app-tile" href="/commerce"><strong>🛒 E-Shop Engine</strong><span style="font-size:11.5px;color:var(--muted);">Prodej ze složky VFS</span></a>
-          <a class="vg-app-tile" href="/tv"><strong>📺 Smart TV Kino</strong><span style="font-size:11.5px;color:var(--muted);">Filmy & Watch Party</span></a>
-          <a class="vg-app-tile" href="/astra"><strong>🧠 Astra Kamera AI</strong><span style="font-size:11.5px;color:var(--muted);">AI vidění & učitel</span></a>
-          <a class="vg-app-tile" href="/security"><strong>🛡️ Security Shield</strong><span style="font-size:11.5px;color:var(--muted);">WAF A+ & Audit</span></a>
-        </div>
-      `;
-      const kpi = dash.querySelector('.kpi-grid');
+      suite.innerHTML =
+        '<div class="vg-prod-suite">' +
+          '<div class="vg-prod-card hi">' +
+            '<div><span class="pill pill-ok">BETA 0 Kč ZDARMA</span><h3 style="margin:8px 0 4px;">☁️ VaultGrid Cloud</h3><div style="font-size:12.5px; color:var(--muted);">Spravovaný cloud (50GB Chunked, RAID-1, AI, WORM zálohy, školy & firmy).</div></div>' +
+            '<div style="display:flex; gap:6px;"><button class="btn btn-sm btn-primary" onclick="goView(\'files\')">Otevřít VFS</button><button class="btn btn-sm" onclick="goView(\'fleet\')">Flotila</button></div>' +
+          '</div>' +
+          '<div class="vg-prod-card">' +
+            '<div><span class="pill pill-accent">VLASTNÍ HARDWARE</span><h3 style="margin:8px 0 4px;">🖥️ VaultGrid Core (Pro vaše PC)</h3><div style="font-size:12.5px; color:var(--muted);">Přeměňte vlastní PC/server na privátní cloud bez placení za gigabajty.</div></div>' +
+            '<div style="display:flex; gap:6px;"><button class="btn btn-sm btn-primary" onclick="openCoreInstallModal()">Nainstalovat Core</button><button class="btn btn-sm" onclick="openCoreLicenseModal()">Aktivovat licenci</button></div>' +
+          '</div>' +
+          '<div class="vg-prod-card">' +
+            '<div><span class="pill">MULTI-DEVICE</span><h3 style="margin:8px 0 4px;">📱 Aplikace pro Všechny Obrazovky</h3><div style="font-size:12.5px; color:var(--muted);">Virtuální disk V:\\\\ na Windows 11, Android/TV .APK, OS Desktop i VR.</div></div>' +
+            '<div style="display:flex; gap:6px;"><a class="btn btn-sm btn-primary" href="/api/agent/download-exe">Windows .EXE</a><a class="btn btn-sm" href="/api/agent/download-apk">Android .APK</a></div>' +
+          '</div>' +
+        '</div>' +
+        '<div class="vg-app-grid">' +
+          '<a class="vg-app-tile" href="/my-pc"><strong>🖥️ Moje PC</strong><span style="font-size:11.5px;color:var(--muted);">TeamViewer & Wake-on-LAN</span></a>' +
+          '<a class="vg-app-tile" href="/meet"><strong>🎥 VaultGrid Meet</strong><span style="font-size:11.5px;color:var(--muted);">Videohovory bez limitu</span></a>' +
+          '<a class="vg-app-tile" href="/commerce"><strong>🛒 E-Shop Engine</strong><span style="font-size:11.5px;color:var(--muted);">Prodej ze složky VFS</span></a>' +
+          '<a class="vg-app-tile" href="/tv"><strong>📺 Smart TV Kino</strong><span style="font-size:11.5px;color:var(--muted);">Filmy & Watch Party</span></a>' +
+          '<a class="vg-app-tile" href="/astra"><strong>🧠 Astra Kamera AI</strong><span style="font-size:11.5px;color:var(--muted);">AI vidění & učitel</span></a>' +
+          '<a class="vg-app-tile" href="/security"><strong>🛡️ Security Shield</strong><span style="font-size:11.5px;color:var(--muted);">WAF A+ & Audit</span></a>' +
+        '</div>';
+      var kpi = dash.querySelector('.kpi-grid');
       if (kpi) dash.insertBefore(suite, kpi); else dash.prepend(suite);
     }
 
     window.openCoreInstallModal = function() {
-      const cmd = 'curl -sSL ' + window.location.origin + '/core/install.sh | bash';
-      openModal(`
-        <h3 style="margin:0 0 8px;">Nasadit VaultGrid Core na vlastní PC / Server</h3>
-        <p style="font-size:13px; color:var(--muted);">Spusťte tento příkaz na svém Linux/Ubuntu/WSL serveru (nebo stáhněte Windows 11 .EXE) a váš počítač se připojí jako vlastní Core uzel:</p>
-        <input class="input mono" value="${_esc(cmd)}" readonly onclick="this.select(); navigator.clipboard.writeText(this.value); toast('Příkaz zkopírován.');" style="margin-bottom:12px;">
-        <a class="btn btn-primary" href="/api/agent/download-exe">Stáhnout Windows 11 .EXE Instalátor</a>
-      `);
+      var cmd = 'curl -sSL ' + window.location.origin + '/core/install.sh | bash';
+      openModal(
+        '<h3 style="margin:0 0 8px;">Nasadit VaultGrid Core na vlastní PC / Server</h3>' +
+        '<p style="font-size:13px; color:var(--muted);">Spusťte tento příkaz na svém Linux/Ubuntu/WSL serveru:</p>' +
+        '<input class="input mono" value="' + _esc(cmd) + '" readonly onclick="this.select(); navigator.clipboard.writeText(this.value); toast(\'Zkopírováno.\');" style="margin-bottom:12px;">' +
+        '<a class="btn btn-primary" href="/api/agent/download-exe">Stáhnout Windows 11 .EXE Instalátor</a>'
+      );
     };
 
     window.openCoreLicenseModal = function() {
-      openModal(`
-        <h3 style="margin:0 0 8px;">Aktivovat licenci VaultGrid Core</h3>
-        <p style="font-size:13px; color:var(--muted);">Během Bety použijte bezplatný klíč <code>VG-CORE-BETA-2027-FREE</code>:</p>
-        <input class="input mono" id="core-lic-inp" value="VG-CORE-BETA-2027-FREE" style="margin-bottom:12px;">
-        <button class="btn btn-primary" onclick="submitCoreLicense()">Aktivovat na tomto hardwaru</button>
-      `);
+      openModal(
+        '<h3 style="margin:0 0 8px;">Aktivovat licenci VaultGrid Core</h3>' +
+        '<p style="font-size:13px; color:var(--muted);">Během Bety použijte bezplatný klíč <code>VG-CORE-BETA-2027-FREE</code>:</p>' +
+        '<input class="input mono" id="core-lic-inp" value="VG-CORE-BETA-2027-FREE" style="margin-bottom:12px;">' +
+        '<button class="btn btn-primary" onclick="submitCoreLicense()">Aktivovat na tomto hardwaru</button>'
+      );
     };
 
     window.submitCoreLicense = async function() {
-      const r = await fetch('/api/core/activate-license', {
+      var r = await fetch('/api/core/activate-license', {
         method: 'POST', headers: {'Content-Type':'application/json'},
         body: JSON.stringify({ license_key: document.getElementById('core-lic-inp').value })
       });
-      const d = await r.json();
+      var d = await r.json();
       if (r.ok) { closeModal(); toast(d.message || 'Licence aktivována!'); }
       else toast(d.detail || 'Neplatný klíč', true);
     };
 
     // 4. OMNIBAR (Ctrl + K)
-    const overlay = document.getElementById('vg-omnibar-overlay');
-    const input = document.getElementById('vg-omni-input');
-    const results = document.getElementById('vg-omni-results');
-    let omniItems = [], omniSelIdx = 0;
+    var overlay = document.getElementById('vg-omnibar-overlay');
+    var input = document.getElementById('vg-omni-input');
+    var results = document.getElementById('vg-omni-results');
+    var omniItems = [], omniSelIdx = 0;
 
     window.openOmnibar = function() { overlay.style.display = 'flex'; input.value = ''; onOmniInput(''); input.focus(); };
     window.closeOmnibar = function() { overlay.style.display = 'none'; };
@@ -367,7 +353,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     window.onOmniInput = async function(q) {
       try {
-        const d = await (await fetch('/api/unified/omni-search?q=' + encodeURIComponent((q || '').trim()))).json();
+        var r = await fetch('/api/unified/omni-search?q=' + encodeURIComponent((q || '').trim()));
+        var d = await r.json();
         omniItems = d.items || []; omniSelIdx = 0; renderOmniResults();
       } catch (err) {}
     };
@@ -375,10 +362,9 @@ document.addEventListener('DOMContentLoaded', function() {
     function renderOmniResults() {
       if (!omniItems.length) { results.innerHTML = '<div style="padding:16px; text-align:center; color:#94a3b8;">Nic nenalezeno.</div>'; return; }
       results.innerHTML = omniItems.map(function(it, idx) {
-        return `<div class="vg-omni-item ${idx===omniSelIdx?'sel':''}" onclick="runOmniAction(${idx})">
-          <div><span style="font-weight:600;">${it.icon || '⚡'} ${_esc(it.title)}</span><div class="vg-omni-sub">${_esc(it.desc || '')}</div></div>
-          <span class="vg-v3-kbd">${_esc(it.category || 'Akce')}</span>
-        </div>`;
+        return '<div class="vg-omni-item ' + (idx===omniSelIdx?'sel':'') + '" onclick="runOmniAction(' + idx + ')">' +
+          '<div><span style="font-weight:600;">' + (it.icon || '⚡') + ' ' + _esc(it.title) + '</span><div class="vg-omni-sub">' + _esc(it.desc || '') + '</div></div>' +
+          '<span class="vg-v3-kbd">' + _esc(it.category || 'Akce') + '</span></div>';
       }).join('');
     }
 
@@ -389,14 +375,20 @@ document.addEventListener('DOMContentLoaded', function() {
     };
 
     window.runOmniAction = function(idx) {
-      const it = omniItems[idx]; if (!it) return;
+      var it = omniItems[idx]; if (!it) return;
       closeOmnibar();
       if (it.action === 'url') window.location.href = it.url;
       else if (it.action === 'view' && typeof goView === 'function') goView(it.view);
       else if (it.action === 'fn') eval(it.code);
     };
-  } catch (ex) { console.error('Unified UI v3 error:', ex); }
-});
+  } catch (ex) {
+    if (typeof toast === 'function') toast('UI v3 chyba: ' + ex.message, true);
+    else alert('UI v3 chyba: ' + ex.message);
+  }
+}
+
+if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initVaultGridV3UI);
+else initVaultGridV3UI();
 </script>
 """
 
