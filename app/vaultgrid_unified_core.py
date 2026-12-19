@@ -12,7 +12,7 @@ from fastapi import APIRouter, Request, Response, HTTPException
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
 # ==============================================================================
-# 1. LIQUID GLASS 3.0 ŠABLONA (PŘÍMO V SOUBORU)
+# 1. LUXUSNÍ LIQUID GLASS 3.0 ŠABLONA (PLNÉ NATIVNÍ ROZHRANÍ)
 # ==============================================================================
 WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 <html lang="cs" data-theme="__THEME__">
@@ -23,13 +23,13 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
   <title>__BRAND_MAIN__ — VaultGrid OS Titan 3.0</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
   <style>__CSS__
-    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #060913; color: #f8fafc; margin: 0; }
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #050811; color: #f8fafc; margin: 0; }
     .app-layout { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
     @media (max-width: 980px) { .app-layout { grid-template-columns: 1fr; } }
 
-    /* LEVÝ PANEL - 5 ČISTÝCH HUBŮ */
+    /* LEVÝ PANEL - 5 HLAVNÍCH HUBŮ */
     .sidebar {
-      background: linear-gradient(180deg, #0b111f 0%, #060912 100%);
+      background: linear-gradient(180deg, #0b1120 0%, #050811 100%);
       border-right: 1px solid rgba(255,255,255,0.08); padding: 18px 14px;
       display: flex; flex-direction: column; justify-content: space-between;
       position: sticky; top: 0; height: 100vh; overflow-y: auto;
@@ -47,7 +47,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
     /* HORNÍ LIŠTA S OMNIBAREM */
     .topbar {
-      background: rgba(9, 14, 26, 0.94); backdrop-filter: blur(22px);
+      background: rgba(10, 16, 32, 0.94); backdrop-filter: blur(22px);
       border-bottom: 1px solid rgba(255,255,255,0.08); padding: 10px 22px;
       display: flex; align-items: center; justify-content: space-between;
       gap: 12px; flex-wrap: wrap; position: sticky; top: 0; z-index: 50;
@@ -68,7 +68,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
     }
     .vg-v3-nav-item:hover { background: rgba(56,189,248,0.16); border-color: rgba(56,189,248,0.4); color: #fff; }
 
-    /* HORNÍ PODZÁLOŽKY */
+    /* HORNÍ PODZÁLOŽKY AKTIVNÍHO HUBU */
     .vg-subtabs {
       display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
       padding: 8px; margin-bottom: 18px; border-radius: 14px;
@@ -82,7 +82,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
     .vg-subtab:hover { background: rgba(255,255,255,0.06); color: #fff; }
     .vg-subtab.active { background: rgba(56,189,248,0.16); color: #38bdf8; border-color: rgba(56,189,248,0.4); }
 
-    /* PRODUKTOVÝ LAUNCHPAD */
+    /* PRODUKTOVÝ LAUNCHPAD NA DASHBOARDU */
     .vg-prod-suite { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 18px; }
     .vg-prod-card {
       padding: 18px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);
@@ -120,6 +120,16 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
   </style>
 </head>
 <body onclick="closeCtxMenu()">
+  <!-- NEVIDITELNÝ ŠTÍT PRO STARÁ ID, ABY RENDERALL() NIKDY NESPADL -->
+  <div style="display:none;" id="vg-legacy-compat">
+    <div id="nav-fleet"></div>
+    <div id="svc-cold"></div>
+    <div id="svc-fleet"></div>
+    <div id="trash-badge">0</div>
+    <div id="ui-meter" style="width:0%;"></div>
+    <div id="ui-user-pill">Admin</div>
+  </div>
+
   <div class="app-layout">
     <!-- LEVÝ PANEL (5 ČISTÝCH HUBŮ) -->
     <aside class="sidebar">
@@ -160,7 +170,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
             <span style="color:#94a3b8;">Kapacita</span>
             <strong id="ui-quota">0 MB</strong>
           </div>
-          <div class="meter"><div class="meter-bar" id="ui-meter" style="width:4%;"></div></div>
+          <div class="meter"><div class="meter-bar" id="ui-meter-visible" style="width:4%;"></div></div>
           <div style="display:flex; justify-content:space-between; font-size:10.5px; color:#94a3b8;">
             <span>DB: <strong id="ui-sb-status" style="color:#10b981;">ONLINE</strong></span>
             <span>Tarif: <strong id="ui-plan">ENTERPRISE</strong></span>
@@ -180,7 +190,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
         <div class="vg-v3-nav">
-          <span class="pill pill-ok" id="ui-user-pill" style="display:none;">Admin</span>
           <a class="vg-v3-nav-item" href="/desktop">✨ OS Desktop</a>
           <a class="vg-v3-nav-item" href="/my-pc">🖥️ Moje PC</a>
           <a class="vg-v3-nav-item" href="/tv">📺 TV Kino</a>
@@ -257,9 +266,9 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
                 <tbody>
                   <tr><td><strong>Supabase Auth & DB</strong></td><td class="mono">users / vfs_items</td><td><span class="pill pill-ok" id="svc-sb">BĚŽÍ</span></td></tr>
                   <tr><td><strong>Hugging Face Storage</strong></td><td class="mono" id="svc-hf-repo">dataset</td><td><span class="pill pill-ok" id="svc-hf">PŘIPOJENO</span></td></tr>
-                  <tr><td><strong>Cold Start Blob Sync</strong></td><td class="mono">/tmp/vaultgrid_blobs</td><td><span class="pill pill-ok" id="svc-cold">OK</span></td></tr>
                   <tr><td><strong>WebDAV Server (Win11)</strong></td><td class="mono">/webdav/</td><td><span class="pill pill-ok">AKTIVNÍ</span></td></tr>
-                  <tr><td><strong>UniFi Fleet Control</strong></td><td class="mono">/api/fleet/heartbeat</td><td><span class="pill pill-accent" id="svc-fleet">MASTER NOC</span></td></tr>
+                  <tr><td><strong>Live HTML Hosting</strong></td><td class="mono">/p/{slug}/</td><td><span class="pill pill-ok">AKTIVNÍ</span></td></tr>
+                  <tr><td><strong>UniFi Fleet Control</strong></td><td class="mono">/api/fleet/heartbeat</td><td><span class="pill pill-accent">MASTER NOC</span></td></tr>
                 </tbody>
               </table>
             </div>
@@ -394,7 +403,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
   <div class="ctx-menu" id="ctx-menu"></div>
   <div class="toast-stack" id="toast-stack"></div>
 
-  <!-- OMNIBAR -->
+  <!-- OMNIBAR DIALOG -->
   <div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
     <div id="vg-omnibar-box">
       <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, příkazy, AI, PC, filmy..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
@@ -403,6 +412,16 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
   </div>
 
   <script>
+    // UNIVERZÁLNÍ ŠTÍT PROTI PÁDŮM STARÉHO JS
+    ['nav-fleet', 'svc-cold', 'svc-fleet', 'trash-badge', 'ui-meter', 'ui-user-pill'].forEach(function(id) {
+      if (!document.getElementById(id)) {
+        var d = document.createElement('div');
+        d.id = id;
+        d.style.display = 'none';
+        document.body.appendChild(d);
+      }
+    });
+
     __MAIN_JS__
 
     function _esc(s) { return String(s ?? '').replace(/[&<>"']/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -511,6 +530,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       else toast(d.detail || 'Chyba', true);
     };
 
+    // OMNIBAR LOGIKA
     var overlay = document.getElementById('vg-omnibar-overlay');
     var input = document.getElementById('vg-omni-input');
     var results = document.getElementById('vg-omni-results');
