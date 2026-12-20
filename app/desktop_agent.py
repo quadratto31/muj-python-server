@@ -83,6 +83,7 @@ def register_desktop_agent(app, ctx: Dict[str, Any]) -> None:
         if repo_url.endswith(".git"):
             repo_url = repo_url[:-4]
         return RedirectResponse(url=f"{repo_url}/releases/download/agent-latest/VaultGrid-Omni-TV-Mobile.apk", status_code=302)
+
     @router.get("/api/agent/download-windows-sync")
     def download_win_agent(request: Request):
         u = require_user(request)
@@ -103,13 +104,14 @@ def register_desktop_agent(app, ctx: Dict[str, Any]) -> None:
         server_url = str(request.base_url).rstrip("/")
         node_name = STATE["config"].get("instance_name", "VaultGrid")
         agent_code = f'''#!/usr/bin/env python3
-"""VaultGrid Windows 11 Desktop Sync & Tray Agent"""
-import os, sys, json, time, uuid, hashlib, argparse, threading, subprocess, urllib.request
+"""VaultGrid Windows 11 Desktop Sync & Core Agent 2.0"""
+import os, sys, json, time, uuid, shutil, socket, hashlib, argparse, threading, subprocess, urllib.request
 
 SERVER_URL = "{server_url}"
 API_TOKEN = "{tok}"
 INSTANCE_NAME = "{node_name}"
 USERNAME = "{u['username']}"
+CFG_FILE = os.path.join(os.path.expanduser("~"), ".vaultgrid_agent.json")
 
 def sha256_file(path: str) -> str:
     h = hashlib.sha256()
@@ -119,6 +121,23 @@ def sha256_file(path: str) -> str:
             if not c: break
             h.update(c)
     return h.hexdigest()
+
+def pair_with_code(server: str, code: str) -> dict:
+    clean = "".join(c for c in code if c.isdigit())
+    free_gb = max(10, int(shutil.disk_usage(os.path.expanduser("~")).free / (1024**3)))
+    payload = json.dumps({{
+        "code": clean,
+        "device_name": socket.gethostname(),
+        "os": "Windows 11" if os.name == "nt" else sys.platform,
+        "disk_free_gb": free_gb,
+    }}).encode("utf-8")
+    req = urllib.request.Request(server.rstrip("/") + "/api/core/pair/claim", data=payload, headers={{"Content-Type": "application/json"}}, method="POST")
+    with urllib.request.urlopen(req, timeout=20) as r:
+        res = json.loads(r.read().decode("utf-8"))
+    with open(CFG_FILE, "w", encoding="utf-8") as cf:
+        json.dump({{"server_url": server, "api_token": res["api_token"], "device_id": res["device_id"]}}, cf, indent=2)
+    print(f"✅ Spárováno! Device ID: {{res['device_id']}}")
+    return res
 
 def api_get_json(url: str, token: str) -> dict:
     req = urllib.request.Request(url, headers={{"Authorization": f"Bearer {{token}}"}})
@@ -149,17 +168,28 @@ def mount_webdav_z(server: str, username: str) -> None:
     url = server.rstrip("/") + "/webdav/"
     subprocess.run(f'net use Z: "{{url}}" /user:{{username}} /persistent:yes', shell=True)
 
-def sync_loop(watch_dir: str, server: str, token: str, interval: int, stop_event: threading.Event):
+def sync_loop(watch_dir: str, server: str, token: str, device_id: str, interval: int, stop_event: threading.Event):
     state_path = os.path.join(watch_dir, ".vg_sync_state.json")
     known = json.load(open(state_path, "r", encoding="utf-8")) if os.path.exists(state_path) else {{}}
     while not stop_event.is_set():
         try:
+            if device_id:
+                free_gb = max(1, int(shutil.disk_usage(watch_dir).free / (1024**3)))
+                hb_req = urllib.request.Request(
+                    server.rstrip("/") + "/api/core/heartbeat",
+                    data=json.dumps({{"device_id": device_id, "disk_free_gb": free_gb}}).encode("utf-8"),
+                    headers={{"Authorization": f"Bearer {{token}}", "Content-Type": "application/json"}},
+                    method="POST",
+                )
+                try: urllib.request.urlopen(hb_req, timeout=8)
+                except Exception: pass
+
             manifest = api_get_json(server.rstrip("/") + "/api/v1/sync-manifest", token)
             for rf in manifest.get("files", []):
                 rel, r_hash = rf["rel_path"], rf.get("sha256", "")
                 if not r_hash: continue
                 lfp = os.path.join(watch_dir, rel.replace("/", os.sep))
-                if not os.path.exists(lfp) or (_sha256_file(lfp) != r_hash and _sha256_file(lfp) == known.get(rel, "")):
+                if not os.path.exists(lfp) or (sha256_file(lfp) != r_hash and sha256_file(lfp) == known.get(rel, "")):
                     os.makedirs(os.path.dirname(lfp), exist_ok=True)
                     raw = api_download_bytes(server.rstrip("/") + f"/api/v1/download/{{rf['id']}}", token)
                     with open(lfp, "wb") as fp: fp.write(raw)
@@ -170,7 +200,7 @@ def sync_loop(watch_dir: str, server: str, token: str, interval: int, stop_event
                     if fn.startswith(".") or fn.endswith(".tmp"): continue
                     fp = os.path.join(root, fn)
                     rel = os.path.relpath(fp, watch_dir).replace("\\\\", "/")
-                    lh = _sha256_file(fp)
+                    lh = sha256_file(fp)
                     if known.get(rel) != lh:
                         cdir = "/" + os.path.dirname(rel) if os.path.dirname(rel) else "/"
                         if api_upload_file(server, token, cdir, fp).get("status") == "ok":
@@ -186,10 +216,22 @@ def main():
     p.add_argument("--dir", default=os.path.join(os.path.expanduser("~"), "VaultGridSync"))
     p.add_argument("--interval", type=int, default=6)
     p.add_argument("--mount-z", action="store_true")
+    p.add_argument("--pair", default="")
     args = p.parse_args()
+    tok = API_TOKEN
+    srv = SERVER_URL
+    dev_id = ""
+    if args.pair:
+        res = pair_with_code(srv, args.pair)
+        tok = res.get("api_token", tok)
+        dev_id = res.get("device_id", "")
+    elif os.path.exists(CFG_FILE):
+        cfg = json.load(open(CFG_FILE, "r", encoding="utf-8"))
+        tok = cfg.get("api_token", tok)
+        dev_id = cfg.get("device_id", "")
     wd = os.path.abspath(args.dir); os.makedirs(wd, exist_ok=True)
-    if args.mount_z: mount_webdav_z(SERVER_URL, USERNAME)
-    sync_loop(wd, SERVER_URL, API_TOKEN, args.interval, threading.Event())
+    if args.mount_z: mount_webdav_z(srv, USERNAME)
+    sync_loop(wd, srv, tok, dev_id, args.interval, threading.Event())
 
 if __name__ == "__main__":
     main()
