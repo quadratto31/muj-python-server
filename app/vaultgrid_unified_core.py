@@ -150,23 +150,24 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
     #vg-omnibar-overlay {
       position: fixed; inset: 0; background: rgba(2, 6, 17, 0.78); backdrop-filter: blur(12px);
-      display: none; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 10000;
+      display: none; align-items: flex-start; justify-content: center; padding-top: 10vh; z-index: 10000;
     }
     #vg-omnibar-box {
-      width: 94%; max-width: 660px; background: #0e1628; border: 1px solid rgba(56,189,248,0.45);
+      width: 94%; max-width: 680px; background: #0e1628; border: 1px solid rgba(56,189,248,0.45);
       border-radius: 20px; box-shadow: 0 28px 70px rgba(0,0,0,0.75); overflow: hidden; display: flex; flex-direction: column;
     }
     .vg-omni-input {
       width: 100%; padding: 16px 20px; background: transparent; border: none; outline: none;
       color: #f8fafc; font-size: 16px; font-family: inherit; border-bottom: 1px solid rgba(255,255,255,0.1);
     }
-    .vg-omni-results { max-height: 380px; overflow-y: auto; padding: 10px; }
+    .vg-omni-results { max-height: 400px; overflow-y: auto; padding: 10px; }
     .vg-omni-item {
       display: flex; align-items: center; justify-content: space-between; padding: 10px 14px;
       border-radius: 10px; cursor: pointer; color: #e2e8f0; font-size: 13.5px; transition: 0.12s;
     }
     .vg-omni-item:hover, .vg-omni-item.sel { background: rgba(56,189,248,0.18); color: #fff; }
     .vg-omni-sub { font-size: 11.5px; color: #94a3b8; }
+    .vg-omni-ai-box { margin: 8px 4px; padding: 14px; border-radius: 12px; background: rgba(56,189,248,0.08); border: 1px solid rgba(56,189,248,0.35); font-size: 13.5px; line-height: 1.55; white-space: pre-wrap; }
   </style>
 </head>
 <body onclick="closeCtxMenu()">
@@ -240,19 +241,18 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       <header class="topbar">
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
           <div class="vg-v3-omnibar-btn" onclick="openOmnibar()">
-            <span>🔍 Omnibar — Hledat & Spustit...</span>
+            <span>🤖 Omnibar AI — Hledat & Přikázat...</span>
             <span class="vg-v3-kbd" style="margin-left:auto;">Ctrl+K</span>
           </div>
         </div>
         <div class="vg-v3-nav">
+          <a class="vg-v3-nav-item" href="/ai">🤖 AI Autopilot</a>
           <a class="vg-v3-nav-item" href="/desktop">✨ OS Desktop</a>
           <a class="vg-v3-nav-item" href="/my-pc">🖥️ Moje PC</a>
           <a class="vg-v3-nav-item" href="/byos">🔗 Core & BYOS</a>
           <a class="vg-v3-nav-item" href="/tv">📺 TV Kino</a>
           <a class="vg-v3-nav-item" href="/vr">🥽 VR OS</a>
-          <a class="vg-v3-nav-item" href="/meet">🎥 Meet</a>
           <a class="vg-v3-nav-item" href="/commerce">🛒 E-Shop</a>
-          <a class="vg-v3-nav-item" href="/security" style="color:#34d399;">🛡️ A+</a>
           <a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
         </div>
       </header>
@@ -301,21 +301,21 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
             </div>
             <div class="vg-prod-card">
               <div>
-                <span class="pill">MULTI-DEVICE</span>
-                <h3 style="margin:8px 0 4px;">📱 Klientské Aplikace</h3>
-                <div style="font-size:12.5px; color:#94a3b8;">Virtuální disk V:\ na Windows 11, Android/TV .APK, Desktop i VR.</div>
+                <span class="pill">AI & MULTI-DEVICE</span>
+                <h3 style="margin:8px 0 4px;">🤖 AI Autopilot & Aplikace</h3>
+                <div style="font-size:12.5px; color:#94a3b8;">Ctrl+K AI nad soubory, virtuální disk V:\ na Windows 11, Android .APK.</div>
               </div>
               <div style="display:flex; gap:6px;">
-                <a class="btn btn-sm btn-primary" href="/api/agent/download-exe">Windows .EXE</a>
-                <a class="btn btn-sm" href="/api/agent/download-apk">Android .APK</a>
+                <a class="btn btn-sm btn-primary" href="/ai">Spustit AI</a>
+                <a class="btn btn-sm" href="/api/agent/download-exe">Windows .EXE</a>
               </div>
             </div>
           </div>
 
           <div class="vg-app-grid">
+            <a class="vg-app-tile" href="/ai"><strong>🤖 AI Autopilot</strong><span style="font-size:11.5px;color:#94a3b8;">Weby, Slidy & RAG</span></a>
             <a class="vg-app-tile" href="/my-pc"><strong>🖥️ Moje PC</strong><span style="font-size:11.5px;color:#94a3b8;">TeamViewer & WoL</span></a>
             <a class="vg-app-tile" href="/byos"><strong>🔗 Core & BYOS</strong><span style="font-size:11.5px;color:#94a3b8;">1-Klik Párování & Disky</span></a>
-            <a class="vg-app-tile" href="/meet"><strong>🎥 VaultGrid Meet</strong><span style="font-size:11.5px;color:#94a3b8;">Videohovory bez limitu</span></a>
             <a class="vg-app-tile" href="/commerce"><strong>🛒 E-Shop Engine</strong><span style="font-size:11.5px;color:#94a3b8;">Prodej ze složky VFS</span></a>
             <a class="vg-app-tile" href="/tv"><strong>📺 Smart TV Kino</strong><span style="font-size:11.5px;color:#94a3b8;">Filmy & Watch Party</span></a>
             <a class="vg-app-tile" href="/astra"><strong>🧠 Astra Kamera AI</strong><span style="font-size:11.5px;color:#94a3b8;">AI vidění & učitel</span></a>
@@ -475,7 +475,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
   <div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
     <div id="vg-omnibar-box">
-      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, příkazy, AI, PC, filmy..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
+      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory NEBO napsat AI příkaz (např. Vytvoř prezentaci o...)..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
       <div class="vg-omni-results" id="vg-omni-results"></div>
     </div>
   </div>
@@ -490,11 +490,11 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         id: 'home', icon: '🏠', label: 'Přehled & Produkty',
         tabs: [
           { type: 'view', target: 'dashboard', label: '🚀 Launchpad & Přehled' },
+          { type: 'link', href: '/ai', label: '🤖 AI Autopilot' },
           { type: 'link', href: '/growth', label: '🎁 Pozvánky & +GB' },
           { type: 'link', href: '/welcome', label: '🌐 Veřejný Web' },
           { type: 'link', href: '/desktop', label: '✨ OS Desktop' },
-          { type: 'link', href: '/pocket', label: '📱 Pocket' },
-          { type: 'link', href: '/guides', label: '📖 Návody' }
+          { type: 'link', href: '/pocket', label: '📱 Pocket' }
         ]
       },
       {
@@ -596,6 +596,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       else toast(d.detail || 'Chyba', true);
     };
 
+    // OMNIBAR S AI AUTOPILOTEM
     var overlay = document.getElementById('vg-omnibar-overlay');
     var input = document.getElementById('vg-omni-input');
     var results = document.getElementById('vg-omni-results');
@@ -613,9 +614,18 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
     window.onOmniInput = async function(q) {
       try {
-        var r = await fetch('/api/unified/omni-search?q=' + encodeURIComponent((q || '').trim()));
+        var cleanQ = (q || '').trim();
+        var r = await fetch('/api/unified/omni-search?q=' + encodeURIComponent(cleanQ));
         var d = await r.json();
-        omniItems = d.items || []; omniSelIdx = 0; renderOmniResults();
+        omniItems = d.items || [];
+        if (cleanQ.length >= 3) {
+          omniItems.unshift({
+            title: 'Spustit AI Autopilota: "' + cleanQ + '"',
+            desc: 'Vykoná příkaz nad VFS (vytvoří web, prezentaci, poznámku nebo odpoví z dokumentů)',
+            icon: '🤖', category: 'AI Autopilot', action: 'ai', prompt: cleanQ
+          });
+        }
+        omniSelIdx = 0; renderOmniResults();
       } catch (err) {}
     };
 
@@ -634,8 +644,27 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       else if (e.key === 'Enter' && omniItems[omniSelIdx]) { e.preventDefault(); runOmniAction(omniSelIdx); }
     };
 
-    window.runOmniAction = function(idx) {
+    window.runOmniAction = async function(idx) {
       var it = omniItems[idx]; if (!it) return;
+      if (it.action === 'ai') {
+        results.innerHTML = '<div class="vg-omni-ai-box">🤖 AI Autopilot pracuje na: <strong>' + _esc(it.prompt) + '</strong>...</div>';
+        try {
+          var r = await fetch('/api/ai/autopilot', {
+            method: 'POST', headers: {'Content-Type':'application/json'},
+            body: JSON.stringify({ prompt: it.prompt })
+          });
+          var d = await r.json();
+          var linkHtml = (d.action_link && d.action_link.url)
+            ? '<div style="margin-top:10px;"><a class="btn btn-sm btn-primary" target="_blank" href="' + _esc(d.action_link.url) + '">' + _esc(d.action_link.label || 'Otevřít ↗') + '</a></div>'
+            : '';
+          results.innerHTML = '<div class="vg-omni-ai-box">' + _esc(d.reply || d.detail || 'Hotovo') + linkHtml +
+            '<div style="margin-top:10px;"><a class="btn btn-sm" href="/ai">Pokračovat v AI Studiu →</a></div></div>';
+          if (typeof fetchBootstrap === 'function') fetchBootstrap();
+        } catch (err) {
+          results.innerHTML = '<div class="vg-omni-ai-box">Chyba AI Autopilota.</div>';
+        }
+        return;
+      }
       closeOmnibar();
       if (it.action === 'url') window.location.href = it.url;
       else if (it.action === 'view') goView(it.view);
@@ -764,6 +793,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         query = (q or "").strip().lower()
         items = []
         default_actions = [
+            {"title": "AI Autopilot Studio", "desc": "Tvorba webů, prezentací, poznámek a dotazy nad VFS", "icon": "🤖", "category": "AI", "action": "url", "url": "/ai"},
             {"title": "1-Klik Párování PC & Vlastní Disk (BYOS)", "desc": "Spáruj domácí PC 6místným kódem nebo přidej HF/S3 disk", "icon": "🔗", "category": "Core", "action": "url", "url": "/byos"},
             {"title": "Moje PC (TeamViewer & Wake-on-LAN)", "desc": "Ovládání plochy a disků PC", "icon": "🖥️", "category": "PC", "action": "url", "url": "/my-pc"},
             {"title": "VaultGrid Meet (Videohovory)", "desc": "Neomezené WebRTC videohovory bez limitu", "icon": "🎥", "category": "Komunikace", "action": "url", "url": "/meet"},
@@ -773,7 +803,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
             {"title": "Pozvánky & Bonusy (+GB)", "desc": "Pozvi přátele a získej +50 GB zdarma", "icon": "🎁", "category": "Bonus", "action": "url", "url": "/growth"},
             {"title": "Security Shield (A+)", "desc": "WAF, Audit & Ochrana proti útokům", "icon": "🛡️", "category": "Bezpečnost", "action": "url", "url": "/security"},
             {"title": "VaultFlix Kino & TV", "desc": "Filmy a Watch Party", "icon": "🍿", "category": "Média", "action": "url", "url": "/tv"},
-            {"title": "VaultAstra AI Kamera", "desc": "Živý AI asistent a učitel", "icon": "🤖", "category": "AI", "action": "url", "url": "/astra"},
+            {"title": "VaultAstra AI Kamera", "desc": "Živý AI asistent a učitel", "icon": "👁️", "category": "AI", "action": "url", "url": "/astra"},
             {"title": "1-Click App Store", "desc": "Docker aplikace & Smart Home", "icon": "📦", "category": "Apps", "action": "url", "url": "/apps"},
             {"title": "Stáhnout Windows 11 .EXE", "desc": "Virtuální disk V:\\ a PC Agent", "icon": "💻", "category": "Stažení", "action": "url", "url": "/api/agent/download-exe"},
         ]
