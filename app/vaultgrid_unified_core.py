@@ -23,7 +23,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
   <title>__BRAND_MAIN__ — VaultGrid OS Titan 3.0</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
   <style>
-    /* ZÁKLADNÍ VESTAVĚNÉ LIQUID GLASS 3.0 STYLY (FALLBACK I KDYŽ MAIN.PY NEDODÁ CSS) */
     :root {
       --bg: #050811; --card: rgba(13, 19, 34, 0.85); --border: rgba(255,255,255,0.1);
       --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --ok: #10b981; --danger: #ef4444;
@@ -34,7 +33,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
     .app-layout { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
     @media (max-width: 980px) { .app-layout { grid-template-columns: 1fr; } }
 
-    /* OBECNÉ PRVKY & TLAČÍTKA & TABULKY */
     .view { display: none; animation: vgFadeIn 0.18s ease-out; }
     .view.active { display: block; }
     @keyframes vgFadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
@@ -69,7 +67,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
     td { padding: 10px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: middle; }
     tr:last-child td { border-bottom: none; }
 
-    /* VFS & STUDIO & TERMINÁL & MODALY */
     .fm-split { display: grid; grid-template-columns: 1fr 290px; gap: 16px; margin-top: 14px; }
     @media (max-width: 1024px) { .fm-split { grid-template-columns: 1fr; } }
     .vfs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
@@ -88,7 +85,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
     __CSS__
 
-    /* LEVÝ PANEL - 5 HLAVNÍCH HUBŮ */
     .sidebar {
       background: linear-gradient(180deg, #0b1120 0%, #050811 100%);
       border-right: 1px solid rgba(255,255,255,0.08); padding: 18px 14px;
@@ -106,7 +102,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       color: #fff; border-color: rgba(56,189,248,0.45); box-shadow: inset 3px 0 0 #38bdf8;
     }
 
-    /* HORNÍ LIŠTA S OMNIBAREM */
     .topbar {
       background: rgba(10, 16, 32, 0.94); backdrop-filter: blur(22px);
       border-bottom: 1px solid rgba(255,255,255,0.08); padding: 10px 22px;
@@ -129,7 +124,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
     }
     .vg-v3-nav-item:hover { background: rgba(56,189,248,0.16); border-color: rgba(56,189,248,0.4); color: #fff; }
 
-    /* HORNÍ PODZÁLOŽKY AKTIVNÍHO HUBU */
     .vg-subtabs {
       display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
       padding: 8px; margin-bottom: 18px; border-radius: 14px;
@@ -143,7 +137,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
     .vg-subtab:hover { background: rgba(255,255,255,0.06); color: #fff; }
     .vg-subtab.active { background: rgba(56,189,248,0.16); color: #38bdf8; border-color: rgba(56,189,248,0.4); }
 
-    /* PRODUKTOVÝ LAUNCHPAD NA DASHBOARDU */
     .vg-prod-suite { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 18px; }
     .vg-prod-card {
       padding: 18px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);
@@ -158,7 +151,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
     }
     .vg-app-tile:hover { border-color: #38bdf8; transform: translateY(-2px); background: rgba(56,189,248,0.08); }
 
-    /* OMNIBAR DIALOG */
     #vg-omnibar-overlay {
       position: fixed; inset: 0; background: rgba(2, 6, 17, 0.78); backdrop-filter: blur(12px);
       display: none; align-items: flex-start; justify-content: center; padding-top: 12vh; z-index: 10000;
@@ -275,6 +267,21 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
         <!-- 0. DASHBOARD S PRODUKTOVÝM LAUNCHPADEM -->
         <section class="view active" id="v-dashboard">
+          <!-- TITAN GROWTH & ONBOARDING LIŠTA -->
+          <div id="vg-growth-strip" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding:14px 18px; margin-bottom:16px; border-radius:16px; background:linear-gradient(90deg, rgba(56,189,248,0.12), rgba(168,85,247,0.12)); border:1px solid rgba(56,189,248,0.35);">
+            <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+              <span class="pill pill-ok" id="vg-g-badge">⚡ TITAN MEMBER</span>
+              <div>
+                <div style="font-size:13.5px; font-weight:700;" id="vg-g-title">Odemkni +5 GB Zdarma (Onboarding 1/4)</div>
+                <div style="font-size:12px; color:#94a3b8;" id="vg-g-sub">Pozvi přátele a získej +5 GB za každého + odznak Titan Founder</div>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <a class="btn btn-sm btn-primary" href="/growth">🎁 Pozvat & Odemknout +GB</a>
+              <a class="btn btn-sm" href="/welcome" target="_blank">🌐 Veřejná prezentace</a>
+            </div>
+          </div>
+
           <div class="vg-prod-suite">
             <div class="vg-prod-card hi">
               <div>
@@ -490,6 +497,8 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         id: 'home', icon: '🏠', label: 'Přehled & Produkty',
         tabs: [
           { type: 'view', target: 'dashboard', label: '🚀 Launchpad & Přehled' },
+          { type: 'link', href: '/growth', label: '🎁 Pozvánky & +GB' },
+          { type: 'link', href: '/welcome', label: '🌐 Veřejný Web' },
           { type: 'link', href: '/desktop', label: '✨ OS Desktop' },
           { type: 'link', href: '/pocket', label: '📱 Pocket' },
           { type: 'link', href: '/guides', label: '📖 Návody' }
@@ -635,6 +644,15 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       else if (it.action === 'view') goView(it.view);
     };
 
+    // NAČTENÍ GROWTH / REFERRAL STATUSU
+    fetch('/api/growth/status').then(function(r) { return r.ok ? r.json() : null; }).then(function(g) {
+      if (!g) return;
+      var b = document.getElementById('vg-g-badge');
+      var t = document.getElementById('vg-g-title');
+      if (b) b.textContent = g.is_founder ? '🏆 TITAN FOUNDER' : '⚡ TITAN MEMBER';
+      if (t) t.textContent = 'Onboarding ' + g.completed_count + '/' + g.total_steps + ' • Bonus +' + g.bonus_gb + ' GB • Pozváno: ' + g.referrals_count;
+    }).catch(function(){});
+
     renderV3Subtabs('home', 'dashboard');
   </script>
 </body>
@@ -669,13 +687,11 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
     add_audit = ctx["add_audit"]
     now_iso = ctx["now_iso"]
 
-    # Odstraní VŠECHNY staré varianty routy '/' v celém FastAPI
     app.router.routes[:] = [
         r for r in app.router.routes
         if not (getattr(r, "path", None) == "/" and "GET" in (getattr(r, "methods", set()) or set()))
     ]
 
-    # Zaregistruje novou nativní Titan 3.0 šablonu jako JEDINOU routu '/'
     @app.get("/", response_class=HTMLResponse)
     def titan_v3_index(request: Request):
         import main as _m
@@ -703,7 +719,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
                 logo_url = STATE.get("config", {}).get("brand_logo_url", "")
                 logo_html = f'<img src="{html.escape(logo_url)}" style="width:36px;height:36px;border-radius:9px;object-fit:cover;">' if logo_url else ""
                 login_tpl = getattr(_m, "LOGIN_HTML", "<h2>Přihlášení</h2>")
-                return HTMLResponse(
+                rendered_login = (
                     login_tpl
                     .replace("__CSS__", css)
                     .replace("__THEME__", html.escape(STATE.get("config", {}).get("theme", "dark")))
@@ -712,6 +728,10 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
                     .replace("__BRAND_LOGO__", logo_html)
                     .replace("__NODE_ID__", html.escape(nid))
                 )
+                welcome_cta = '<div style="text-align:center;margin-top:16px;font-size:13px;color:#94a3b8;">Ještě nemáš účet? <a href="/welcome" style="color:#38bdf8;font-weight:700;text-decoration:none;">Vytvořit VaultGrid Zdarma (0 Kč) →</a></div>'
+                if "</form>" in rendered_login:
+                    rendered_login = rendered_login.replace("</form>", "</form>" + welcome_cta, 1)
+                return HTMLResponse(rendered_login)
 
             boot = _m.build_bootstrap(user)
             raw_ws = getattr(_m, "WORKSTATION_HTML", "")
@@ -719,7 +739,6 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
             js_end = raw_ws.rfind("</script>")
             main_js = raw_ws[js_start + 8:js_end] if (js_start != -1 and js_end != -1) else ""
 
-            # Automatická detekce všech ID z main_js, aby renderAll() nikdy nespadl na null
             existing_ids = set(re.findall(r'id=["\']([a-zA-Z0-9_-]+)["\']', WORKSTATION_V3_HTML))
             needed_ids = set(re.findall(r'getElementById\(["\']([a-zA-Z0-9_-]+)["\']\)', main_js))
             missing_ids = sorted(i for i in needed_ids if i not in existing_ids)
@@ -739,7 +758,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
                 .replace("__BOOTSTRAP_JSON__", safe_json_fn(boot))
             )
             return HTMLResponse(page)
-        except Exception as exc:
+        except Exception:
             trace = traceback.format_exc()
             return HTMLResponse(
                 f"<pre style='color:#ef4444;background:#060a12;padding:30px;font-size:14px;font-family:monospace;'><h1>500 Error v VaultGrid V3</h1>{html.escape(trace)}</pre>",
@@ -757,6 +776,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
             {"title": "VaultGrid Commerce (E-Shop)", "desc": "Vlastní obchod ze složky VFS", "icon": "🛒", "category": "Byznys", "action": "url", "url": "/commerce"},
             {"title": "OS Desktop s okny", "desc": "Prostorová pracovní plocha", "icon": "✨", "category": "OS", "action": "url", "url": "/desktop"},
             {"title": "VaultGrid VR OS", "desc": "3D Brýle & Mixed Reality", "icon": "🥽", "category": "VR", "action": "url", "url": "/vr"},
+            {"title": "Pozvánky & Bonusy (+GB)", "desc": "Pozvi přátele a získej +50 GB zdarma", "icon": "🎁", "category": "Bonus", "action": "url", "url": "/growth"},
             {"title": "Security Shield (A+)", "desc": "WAF, Audit & Ochrana proti útokům", "icon": "🛡️", "category": "Bezpečnost", "action": "url", "url": "/security"},
             {"title": "VaultFlix Kino & TV", "desc": "Filmy a Watch Party", "icon": "🍿", "category": "Média", "action": "url", "url": "/tv"},
             {"title": "VaultAstra AI Kamera", "desc": "Živý AI asistent a učitel", "icon": "🤖", "category": "AI", "action": "url", "url": "/astra"},
