@@ -11,9 +11,6 @@ from typing import Dict, Any
 from fastapi import APIRouter, Request, Response, HTTPException
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
-# ==============================================================================
-# 1. LUXUSNÍ LIQUID GLASS 3.0 ŠABLONA (PLNÉ NATIVNÍ ROZHRANÍ)
-# ==============================================================================
 WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 <html lang="cs" data-theme="__THEME__">
 <head>
@@ -173,7 +170,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
   </style>
 </head>
 <body onclick="closeCtxMenu()">
-  <!-- AUTOMATICKÝ ŠTÍT PRO CHYBĚJÍCÍ STARÁ ID -->
   <div style="display:none;" id="vg-legacy-compat">
     <img id="ui-brand-logo" alt="" style="display:none;">
     <div id="nav-fleet"></div>
@@ -192,7 +188,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
   </div>
 
   <div class="app-layout">
-    <!-- LEVÝ PANEL (5 ČISTÝCH HUBŮ) -->
     <aside class="sidebar">
       <div>
         <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; padding-bottom:12px; border-bottom:1px solid rgba(255,255,255,0.08);">
@@ -241,7 +236,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       </div>
     </aside>
 
-    <!-- HLAVNÍ ČÁST -->
     <div class="main-col">
       <header class="topbar">
         <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
@@ -253,6 +247,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         <div class="vg-v3-nav">
           <a class="vg-v3-nav-item" href="/desktop">✨ OS Desktop</a>
           <a class="vg-v3-nav-item" href="/my-pc">🖥️ Moje PC</a>
+          <a class="vg-v3-nav-item" href="/byos">🔗 Core & BYOS</a>
           <a class="vg-v3-nav-item" href="/tv">📺 TV Kino</a>
           <a class="vg-v3-nav-item" href="/vr">🥽 VR OS</a>
           <a class="vg-v3-nav-item" href="/meet">🎥 Meet</a>
@@ -267,7 +262,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
         <!-- 0. DASHBOARD S PRODUKTOVÝM LAUNCHPADEM -->
         <section class="view active" id="v-dashboard">
-          <!-- TITAN GROWTH & ONBOARDING LIŠTA -->
           <div id="vg-growth-strip" style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:12px; padding:14px 18px; margin-bottom:16px; border-radius:16px; background:linear-gradient(90deg, rgba(56,189,248,0.12), rgba(168,85,247,0.12)); border:1px solid rgba(56,189,248,0.35);">
             <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
               <span class="pill pill-ok" id="vg-g-badge">⚡ TITAN MEMBER</span>
@@ -291,18 +285,18 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
               </div>
               <div style="display:flex; gap:6px;">
                 <button class="btn btn-sm btn-primary" onclick="goView('files')">Otevřít VFS</button>
-                <button class="btn btn-sm" onclick="goView('fleet')">Flotila</button>
+                <a class="btn btn-sm" href="/byos">Pooly (BYOS)</a>
               </div>
             </div>
             <div class="vg-prod-card">
               <div>
                 <span class="pill pill-accent">VLASTNÍ HARDWARE</span>
-                <h3 style="margin:8px 0 4px;">🖥️ VaultGrid Core (Pro vaše PC)</h3>
+                <h3 style="margin:8px 0 4px;">🖥️ VaultGrid Core 2.0</h3>
                 <div style="font-size:12.5px; color:#94a3b8;">Přeměňte vlastní PC/server na privátní cloud bez placení za gigabajty.</div>
               </div>
-              <div style="display:flex; gap:6px;">
-                <button class="btn btn-sm btn-primary" onclick="openCoreInstallModal()">Nainstalovat Core</button>
-                <button class="btn btn-sm" onclick="openCoreLicenseModal()">Aktivovat licenci</button>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <a class="btn btn-sm btn-primary" href="/byos">🔗 Spárovat PC (Kód)</a>
+                <button class="btn btn-sm" onclick="openCoreInstallModal()">Nainstalovat Core</button>
               </div>
             </div>
             <div class="vg-prod-card">
@@ -320,11 +314,11 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
           <div class="vg-app-grid">
             <a class="vg-app-tile" href="/my-pc"><strong>🖥️ Moje PC</strong><span style="font-size:11.5px;color:#94a3b8;">TeamViewer & WoL</span></a>
+            <a class="vg-app-tile" href="/byos"><strong>🔗 Core & BYOS</strong><span style="font-size:11.5px;color:#94a3b8;">1-Klik Párování & Disky</span></a>
             <a class="vg-app-tile" href="/meet"><strong>🎥 VaultGrid Meet</strong><span style="font-size:11.5px;color:#94a3b8;">Videohovory bez limitu</span></a>
             <a class="vg-app-tile" href="/commerce"><strong>🛒 E-Shop Engine</strong><span style="font-size:11.5px;color:#94a3b8;">Prodej ze složky VFS</span></a>
             <a class="vg-app-tile" href="/tv"><strong>📺 Smart TV Kino</strong><span style="font-size:11.5px;color:#94a3b8;">Filmy & Watch Party</span></a>
             <a class="vg-app-tile" href="/astra"><strong>🧠 Astra Kamera AI</strong><span style="font-size:11.5px;color:#94a3b8;">AI vidění & učitel</span></a>
-            <a class="vg-app-tile" href="/security"><strong>🛡️ Security Shield</strong><span style="font-size:11.5px;color:#94a3b8;">WAF A+ & Audit</span></a>
           </div>
 
           <div class="kpi-grid">
@@ -479,7 +473,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
   <div class="ctx-menu" id="ctx-menu"></div>
   <div class="toast-stack" id="toast-stack"></div>
 
-  <!-- OMNIBAR DIALOG -->
   <div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
     <div id="vg-omnibar-box">
       <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, příkazy, AI, PC, filmy..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
@@ -508,6 +501,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         id: 'files', icon: '📁', label: 'VaultGrid Cloud',
         tabs: [
           { type: 'view', target: 'files', label: 'Správce souborů (VFS)' },
+          { type: 'link', href: '/byos', label: '💾 Vlastní Disky (BYOS)' },
           { type: 'link', href: '/astra', label: '👁️ Astra Kamera AI' },
           { type: 'view', target: 'trash', label: 'Koš' }
         ]
@@ -515,6 +509,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       {
         id: 'pc', icon: '🖥️', label: 'VaultGrid Core & PC',
         tabs: [
+          { type: 'link', href: '/byos', label: '🔗 1-Klik Párování & Core' },
           { type: 'link', href: '/my-pc', label: '🖱️ Moje PC (TeamViewer)' },
           { type: 'link', href: '/tunnels', label: '🌐 Edge Tunely & VPN' },
           { type: 'link', href: '/apps', label: '📦 Docker Store' }
@@ -575,7 +570,10 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         '<h3 style="margin:0 0 8px;">Nasadit VaultGrid Core na vlastní PC / Server</h3>' +
         '<p style="font-size:13px; color:#94a3b8;">Spusťte tento příkaz na svém Linux/Ubuntu/WSL serveru:</p>' +
         '<input class="input mono" value="' + _esc(cmd) + '" readonly onclick="this.select(); navigator.clipboard.writeText(this.value); toast(\'Zkopírováno.\');" style="margin-bottom:12px;">' +
-        '<a class="btn btn-primary" href="/api/agent/download-exe">Stáhnout Windows 11 .EXE Instalátor</a>'
+        '<div style="display:flex; gap:8px; flex-wrap:wrap;">' +
+        '<a class="btn btn-primary" href="/byos">🔗 1-Klik Párování Kódem</a>' +
+        '<a class="btn" href="/api/agent/download-exe">Windows .EXE</a>' +
+        '</div>'
       );
     };
 
@@ -598,7 +596,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       else toast(d.detail || 'Chyba', true);
     };
 
-    // OMNIBAR LOGIKA
     var overlay = document.getElementById('vg-omnibar-overlay');
     var input = document.getElementById('vg-omni-input');
     var results = document.getElementById('vg-omni-results');
@@ -644,7 +641,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       else if (it.action === 'view') goView(it.view);
     };
 
-    // NAČTENÍ GROWTH / REFERRAL STATUSU
     fetch('/api/growth/status').then(function(r) { return r.ok ? r.json() : null; }).then(function(g) {
       if (!g) return;
       var b = document.getElementById('vg-g-badge');
@@ -674,9 +670,6 @@ echo "✅ VaultGrid Core připraven pro uzel ${NODE_ID}."
 """
 
 
-# ==============================================================================
-# PŘÍMÉ PŘEPSÁNÍ ROUTY '/' PŘÍMO V JÁDŘE FASTAPI
-# ==============================================================================
 def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
     router = APIRouter()
     STATE = ctx["STATE"]
@@ -771,6 +764,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         query = (q or "").strip().lower()
         items = []
         default_actions = [
+            {"title": "1-Klik Párování PC & Vlastní Disk (BYOS)", "desc": "Spáruj domácí PC 6místným kódem nebo přidej HF/S3 disk", "icon": "🔗", "category": "Core", "action": "url", "url": "/byos"},
             {"title": "Moje PC (TeamViewer & Wake-on-LAN)", "desc": "Ovládání plochy a disků PC", "icon": "🖥️", "category": "PC", "action": "url", "url": "/my-pc"},
             {"title": "VaultGrid Meet (Videohovory)", "desc": "Neomezené WebRTC videohovory bez limitu", "icon": "🎥", "category": "Komunikace", "action": "url", "url": "/meet"},
             {"title": "VaultGrid Commerce (E-Shop)", "desc": "Vlastní obchod ze složky VFS", "icon": "🛒", "category": "Byznys", "action": "url", "url": "/commerce"},
