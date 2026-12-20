@@ -22,10 +22,71 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
   <link rel="manifest" href="/manifest.json">
   <title>__BRAND_MAIN__ — VaultGrid OS Titan 3.0</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
-  <style>__CSS__
+  <style>
+    /* ZÁKLADNÍ VESTAVĚNÉ LIQUID GLASS 3.0 STYLY (FALLBACK I KDYŽ MAIN.PY NEDODÁ CSS) */
+    :root {
+      --bg: #050811; --card: rgba(13, 19, 34, 0.85); --border: rgba(255,255,255,0.1);
+      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --ok: #10b981; --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
     body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #050811; color: #f8fafc; margin: 0; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
     .app-layout { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
     @media (max-width: 980px) { .app-layout { grid-template-columns: 1fr; } }
+
+    /* OBECNÉ PRVKY & TLAČÍTKA & TABULKY */
+    .view { display: none; animation: vgFadeIn 0.18s ease-out; }
+    .view.active { display: block; }
+    @keyframes vgFadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+
+    .sec-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; font-weight: 700; margin-bottom: 8px; }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; background: rgba(255,255,255,0.08); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.1); }
+    .pill-ok { background: rgba(16,185,129,0.15); color: #34d399; border-color: rgba(16,185,129,0.3); }
+    .pill-accent { background: rgba(56,189,248,0.15); color: #38bdf8; border-color: rgba(56,189,248,0.35); }
+
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06); color: #f8fafc; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; transition: 0.15s; font-family: inherit; }
+    .btn:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.22); }
+    .btn-sm { padding: 6px 11px; font-size: 12px; border-radius: 8px; }
+    .btn-primary { background: linear-gradient(135deg, #38bdf8, #0284c7); color: #040711; border: none; font-weight: 700; }
+    .btn-primary:hover { filter: brightness(1.1); }
+    .btn-danger { background: rgba(239,68,68,0.16); color: #fca5a5; border-color: rgba(239,68,68,0.35); }
+    .btn-danger:hover { background: rgba(239,68,68,0.28); }
+
+    .input, select, textarea { width: 100%; padding: 9px 12px; border-radius: 10px; background: rgba(5,8,17,0.85); border: 1px solid rgba(255,255,255,0.14); color: #f8fafc; font-family: inherit; font-size: 13px; outline: none; }
+    .input:focus, select:focus, textarea:focus { border-color: #38bdf8; }
+
+    .meter { width: 100%; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.08); overflow: hidden; margin: 8px 0; }
+    .meter-bar { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #38bdf8, #818cf8); transition: width 0.3s ease; }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .kpi-card { background: rgba(13, 19, 34, 0.85); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 18px; backdrop-filter: blur(12px); }
+    .kpi-val { font-size: 26px; font-weight: 800; margin: 6px 0 4px; color: #f8fafc; }
+    .dash-split { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
+    @media (max-width: 980px) { .dash-split { grid-template-columns: 1fr; } }
+
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; padding: 10px 8px; color: #94a3b8; font-weight: 600; font-size: 11.5px; text-transform: uppercase; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    td { padding: 10px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
+
+    /* VFS & STUDIO & TERMINÁL & MODALY */
+    .fm-split { display: grid; grid-template-columns: 1fr 290px; gap: 16px; margin-top: 14px; }
+    @media (max-width: 1024px) { .fm-split { grid-template-columns: 1fr; } }
+    .vfs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+    .inspector-box { background: rgba(13, 19, 34, 0.85); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 16px; min-height: 220px; }
+    .drop-area { border: 2px dashed rgba(56,189,248,0.3); border-radius: 14px; padding: 16px; text-align: center; color: #94a3b8; font-size: 13px; background: rgba(56,189,248,0.03); }
+    .batch-bar { display: none; justify-content: space-between; align-items: center; padding: 10px 14px; border-radius: 12px; background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.35); margin-top: 12px; }
+    .tab-bar { display: flex; gap: 6px; margin: 12px 0; flex-wrap: wrap; }
+    .studio-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; height: 62vh; }
+    .editor-box { height: 100%; font-family: 'JetBrains Mono', monospace; resize: none; }
+    .preview-wrap, .preview-box { width: 100%; height: 100%; border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; background: #fff; }
+    .terminal-box { background: #02040a; border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; padding: 16px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #34d399; height: 420px; overflow-y: auto; white-space: pre-wrap; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(2,6,17,0.78); backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center; z-index: 9999; }
+    .modal-card { width: 92%; max-width: 480px; background: #0e1628; border: 1px solid rgba(255,255,255,0.14); border-radius: 18px; padding: 22px; box-shadow: 0 24px 60px rgba(0,0,0,0.65); }
+    .ctx-menu { position: fixed; display: none; background: #0e1628; border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 6px; min-width: 180px; z-index: 9998; box-shadow: 0 12px 30px rgba(0,0,0,0.6); }
+    .toast-stack { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 10001; }
+
+    __CSS__
 
     /* LEVÝ PANEL - 5 HLAVNÍCH HUBŮ */
     .sidebar {
@@ -120,14 +181,22 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
   </style>
 </head>
 <body onclick="closeCtxMenu()">
-  <!-- NEVIDITELNÝ ŠTÍT PRO STARÁ ID, ABY RENDERALL() NIKDY NESPADL -->
+  <!-- AUTOMATICKÝ ŠTÍT PRO CHYBĚJÍCÍ STARÁ ID -->
   <div style="display:none;" id="vg-legacy-compat">
+    <img id="ui-brand-logo" alt="" style="display:none;">
     <div id="nav-fleet"></div>
     <div id="svc-cold"></div>
     <div id="svc-fleet"></div>
+    <div id="svc-ai-prov"></div>
+    <div id="ai-idx-cnt">0</div>
+    <div id="dash-pools">0 GB</div>
+    <div id="dash-raid-sub"></div>
     <div id="trash-badge">0</div>
-    <div id="ui-meter" style="width:0%;"></div>
     <div id="ui-user-pill">Admin</div>
+    <input id="webdav-url-box" value="">
+    <input id="set-inst" value="">
+    <input id="set-logo" value="">
+    __AUTO_LEGACY_IDS__
   </div>
 
   <div class="app-layout">
@@ -170,7 +239,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
             <span style="color:#94a3b8;">Kapacita</span>
             <strong id="ui-quota">0 MB</strong>
           </div>
-          <div class="meter"><div class="meter-bar" id="ui-meter-visible" style="width:4%;"></div></div>
+          <div class="meter"><div class="meter-bar" id="ui-meter" style="width:4%;"></div></div>
           <div style="display:flex; justify-content:space-between; font-size:10.5px; color:#94a3b8;">
             <span>DB: <strong id="ui-sb-status" style="color:#10b981;">ONLINE</strong></span>
             <span>Tarif: <strong id="ui-plan">ENTERPRISE</strong></span>
@@ -412,16 +481,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
   </div>
 
   <script>
-    // UNIVERZÁLNÍ ŠTÍT PROTI PÁDŮM STARÉHO JS
-    ['nav-fleet', 'svc-cold', 'svc-fleet', 'trash-badge', 'ui-meter', 'ui-user-pill'].forEach(function(id) {
-      if (!document.getElementById(id)) {
-        var d = document.createElement('div');
-        d.id = id;
-        d.style.display = 'none';
-        document.body.appendChild(d);
-      }
-    });
-
     __MAIN_JS__
 
     function _esc(s) { return String(s ?? '').replace(/[&<>"']/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
@@ -631,7 +690,6 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
             def_tag = getattr(_m, "DEFAULT_EDITION_TAG", "APEX Titan OS")
             nid = getattr(_m, "NODE_ID", "master")
 
-            # Získání CSS bezpečně bez pádu na AttributeError
             css = ""
             if hasattr(_m, "_render_css"):
                 try: css = _m._render_css()
@@ -661,11 +719,18 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
             js_end = raw_ws.rfind("</script>")
             main_js = raw_ws[js_start + 8:js_end] if (js_start != -1 and js_end != -1) else ""
 
+            # Automatická detekce všech ID z main_js, aby renderAll() nikdy nespadl na null
+            existing_ids = set(re.findall(r'id=["\']([a-zA-Z0-9_-]+)["\']', WORKSTATION_V3_HTML))
+            needed_ids = set(re.findall(r'getElementById\(["\']([a-zA-Z0-9_-]+)["\']\)', main_js))
+            missing_ids = sorted(i for i in needed_ids if i not in existing_ids)
+            auto_legacy_html = "\n    ".join(f'<input id="{html.escape(mid)}" value="" style="display:none;">' for mid in missing_ids)
+
             safe_json_fn = getattr(_m, "safe_json_for_html", lambda x: json.dumps(x, default=str))
 
             page = (
                 WORKSTATION_V3_HTML
                 .replace("__CSS__", css)
+                .replace("__AUTO_LEGACY_IDS__", auto_legacy_html)
                 .replace("__THEME__", html.escape(user.get("theme") or STATE.get("config", {}).get("theme", "dark")))
                 .replace("__BRAND_MAIN__", html.escape(STATE.get("config", {}).get("instance_name", def_name)))
                 .replace("__BRAND_SUB__", html.escape(STATE.get("config", {}).get("edition_tag", def_tag)))
