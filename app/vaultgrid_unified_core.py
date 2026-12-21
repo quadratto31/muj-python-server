@@ -251,7 +251,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           <a class="vg-v3-nav-item" href="/my-pc">🖥️ Moje PC</a>
           <a class="vg-v3-nav-item" href="/byos">🔗 Core & BYOS</a>
           <a class="vg-v3-nav-item" href="/shop">🏪 E-Shop 2.0</a>
-          <a class="vg-v3-nav-item" href="/tv">📺 TV Kino</a>
+          <a class="vg-v3-nav-item" href="/cinema">🎬 Cinema & VR</a>
           <a class="vg-v3-nav-item" href="/vr">🥽 VR OS</a>
           <a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
         </div>
@@ -307,7 +307,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
               </div>
               <div style="display:flex; gap:6px;">
                 <a class="btn btn-sm btn-primary" href="/shop">Spustit E-Shop 2.0</a>
-                <a class="btn btn-sm" href="/ai">🤖 AI Autopilot</a>
+                <a class="btn btn-sm" href="/cinema">🎬 Cinema & VR</a>
               </div>
             </div>
           </div>
@@ -317,7 +317,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
             <a class="vg-app-tile" href="/my-pc"><strong>🖥️ Moje PC 4.0</strong><span style="font-size:11.5px;color:#94a3b8;">TeamViewer & Gaming</span></a>
             <a class="vg-app-tile" href="/byos"><strong>🔗 Core & BYOS</strong><span style="font-size:11.5px;color:#94a3b8;">1-Klik Párování & Disky</span></a>
             <a class="vg-app-tile" href="/shop"><strong>🏪 E-Shop 2.0 (QR)</strong><span style="font-size:11.5px;color:#94a3b8;">0 % Provize ze VFS</span></a>
-            <a class="vg-app-tile" href="/tv"><strong>📺 Smart TV Kino</strong><span style="font-size:11.5px;color:#94a3b8;">Filmy & Watch Party</span></a>
+            <a class="vg-app-tile" href="/cinema"><strong>🎬 Cinema PRO & VR</strong><span style="font-size:11.5px;color:#94a3b8;">Watch Party & 3D Sál</span></a>
             <a class="vg-app-tile" href="/astra"><strong>🧠 Astra Kamera AI</strong><span style="font-size:11.5px;color:#94a3b8;">AI vidění & učitel</span></a>
           </div>
 
@@ -518,6 +518,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       {
         id: 'media', icon: '🍿', label: 'Kino, Web & Byznys',
         tabs: [
+          { type: 'link', href: '/cinema', label: '🎬 Cinema PRO & 3D VR' },
           { type: 'link', href: '/shop', label: '🏪 E-Shop 2.0 (QR 0%)' },
           { type: 'view', target: 'studio', label: 'Code Studio & Weby' },
           { type: 'link', href: '/tv', label: '📺 Smart TV Režim' },
@@ -792,6 +793,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         query = (q or "").strip().lower()
         items = []
         default_actions = [
+            {"title": "Cinema PRO & 3D VR Sál (Watch Party)", "desc": "Přehrávač filmů, pokračování ze vteřiny a 3D plátno", "icon": "🎬", "category": "Média", "action": "url", "url": "/cinema"},
             {"title": "VaultCommerce 2.0 (E-Shop s QR platbou 0%)", "desc": "Prodej ze složky VFS bez poplatků a provizí", "icon": "🏪", "category": "Byznys", "action": "url", "url": "/shop"},
             {"title": "AI Autopilot Studio", "desc": "Tvorba webů, prezentací, poznámek a dotazy nad VFS", "icon": "🤖", "category": "AI", "action": "url", "url": "/ai"},
             {"title": "1-Klik Párování PC & Vlastní Disk (BYOS)", "desc": "Spáruj domácí PC 6místným kódem nebo přidej HF/S3 disk", "icon": "🔗", "category": "Core", "action": "url", "url": "/byos"},
@@ -801,7 +803,6 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
             {"title": "VaultGrid VR OS", "desc": "3D Brýle & Mixed Reality", "icon": "🥽", "category": "VR", "action": "url", "url": "/vr"},
             {"title": "Pozvánky & Bonusy (+GB)", "desc": "Pozvi přátele a získej +50 GB zdarma", "icon": "🎁", "category": "Bonus", "action": "url", "url": "/growth"},
             {"title": "Security Shield (A+)", "desc": "WAF, Audit & Ochrana proti útokům", "icon": "🛡️", "category": "Bezpečnost", "action": "url", "url": "/security"},
-            {"title": "VaultFlix Kino & TV", "desc": "Filmy a Watch Party", "icon": "🍿", "category": "Média", "action": "url", "url": "/tv"},
             {"title": "VaultAstra AI Kamera", "desc": "Živý AI asistent a učitel", "icon": "👁️", "category": "AI", "action": "url", "url": "/astra"},
             {"title": "1-Click App Store", "desc": "Docker aplikace & Smart Home", "icon": "📦", "category": "Apps", "action": "url", "url": "/apps"},
             {"title": "Stáhnout Windows 11 .EXE", "desc": "Virtuální disk V:\\ a PC Agent", "icon": "💻", "category": "Stažení", "action": "url", "url": "/api/agent/download-exe"},
