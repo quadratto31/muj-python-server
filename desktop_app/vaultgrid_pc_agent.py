@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """
-VaultGrid PC Agent 3.2 TITAN (High-Speed Turbo Edition)
-- Ultrarychlé snímání obrazovky přes mss (10-15+ FPS)
+VaultGrid PC Agent 4.0 TITAN (Complete Edition)
+- 1-Klik Párování 6místným kódem z /byos (bez kopírování tokenů)
+- Ultrarychlé snímání obrazovky přes mss (10-20 FPS)
 - Podpora zamknuté obrazovky Windows (přepnutí kontextu na Winlogon)
-- TeamViewer ovládání myší a klávesnicí
-- Virtuální disk V:\ (0 MB na SSD)
+- TeamViewer 4.0 ovládání myší, klávesnicí i Gamepadem
+- Virtuální disk V:\ (0 MB na SSD, HTTP Range stream)
 - Edge HTTPS Tunely & Zero-Trust Mesh VPN
 """
 import io
@@ -44,7 +45,7 @@ from PIL import Image
 if os.name == "nt":
     import winreg
 
-AGENT_VERSION = "3.2.0"
+AGENT_VERSION = "4.0.0"
 DEFAULT_GITHUB_REPO = "quadratto31/muj-python-server"
 APP_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "VaultGrid")
 VDRIVE_CACHE_DIR = os.path.join(APP_DIR, "vdrive_cache")
@@ -69,6 +70,7 @@ def load_cfg() -> dict:
     default = {
         "server_url": "https://vault-grid.onrender.com",
         "api_token": "",
+        "device_id": "",
         "username": "admin",
         "pc_name": os.environ.get("COMPUTERNAME", "Windows-PC"),
         "sync_dir": os.path.join(os.path.expanduser("~"), "VaultGridSync"),
@@ -93,12 +95,46 @@ def save_cfg(cfg: dict) -> None:
         json.dump(cfg, f, indent=2, ensure_ascii=False)
 
 
+def claim_pairing_code(server_url: str, code_raw: str, pc_name: str) -> dict:
+    clean = "".join(c for c in str(code_raw) if c.isdigit())
+    if len(clean) != 6:
+        raise ValueError("Párovací kód musí mít přesně 6 číslic.")
+    mac, _ = _get_mac_and_ip()
+    try:
+        free_gb = max(10, int(shutil.disk_usage(os.path.expanduser("~")).free / (1024 ** 3)))
+    except Exception:
+        free_gb = 250
+    payload = json.dumps({
+        "code": clean,
+        "device_name": pc_name or os.environ.get("COMPUTERNAME", "Windows-PC"),
+        "os": "Windows 11" if os.name == "nt" else sys.platform,
+        "disk_free_gb": free_gb,
+        "mac_address": mac,
+    }).encode("utf-8")
+    req = urllib.request.Request(
+        server_url.rstrip("/") + "/api/core/pair/claim",
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=20) as resp:
+        res = json.loads(resp.read().decode("utf-8"))
+    cfg = load_cfg()
+    cfg["server_url"] = server_url.rstrip("/")
+    cfg["api_token"] = res["api_token"]
+    cfg["username"] = res.get("owner", cfg.get("username", "admin"))
+    cfg["device_id"] = res.get("device_id", "")
+    save_cfg(cfg)
+    log_msg(f"Spárováno 1-klikem! Účet: {cfg['username']} | Device ID: {cfg['device_id']}")
+    return res
+
+
 def check_and_apply_update(silent: bool = False) -> None:
     cfg = load_cfg()
     repo = (cfg.get("github_repo") or DEFAULT_GITHUB_REPO).strip()
     api_url = f"https://api.github.com/repos/{repo}/releases/tags/agent-latest"
     try:
-        req = urllib.request.Request(api_url, headers={"User-Agent": "VaultGrid-Updater/3.2"})
+        req = urllib.request.Request(api_url, headers={"User-Agent": "VaultGrid-Updater/4.0"})
         with urllib.request.urlopen(req, timeout=10) as resp:
             rel = json.loads(resp.read().decode("utf-8"))
         exe_asset = next((a for a in (rel.get("assets") or []) if a.get("name") == "VaultGrid-Agent.exe"), None)
@@ -171,9 +207,7 @@ def get_system_stats() -> dict:
     return {"cpu": cpu, "ram": ram, "drives": get_windows_drives(), "tunnels": cfg.get("tunnels", []), "mac": mac, "local_ip": ip}
 
 
-# --- ULTRARYCHLÉ SNÍMÁNÍ OBRAZOVKY + PŘEPNUTÍ NA WINLOGON (LOCK SCREEN) ---
 def capture_screen_turbo() -> str:
-    # 1. Zkusíme přepnout vlákno na zamknutou obrazovku Windows (Winlogon)
     if os.name == "nt":
         try:
             hdesk = ctypes.windll.user32.OpenDesktopW("Winlogon", 0, False, 0x0100)
@@ -183,7 +217,6 @@ def capture_screen_turbo() -> str:
         except Exception:
             pass
 
-    # 2. Rychlé snímání přes mss (DirectX / API, trvá jen ~10-15 ms)
     if MSS_AVAILABLE:
         try:
             with mss.mss() as sct:
@@ -199,7 +232,6 @@ def capture_screen_turbo() -> str:
         except Exception:
             pass
 
-    # 3. Záložní snímání přes Pillow
     try:
         from PIL import ImageGrab
         img = ImageGrab.grab()
@@ -365,15 +397,39 @@ class VirtualDriveWebDAVHandler(BaseHTTPRequestHandler):
         mime, _ = mimetypes.guess_type(item["name"])
         if head_only:
             self.send_response(200)
+            self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Type", mime or "application/octet-stream")
             self.send_header("Content-Length", str(item["size_bytes"]))
             self.end_headers()
             return
         try:
             raw = _fetch_vdrive_file_bytes(item)
+            total = len(raw)
+            rng = self.headers.get("Range", "")
+            if rng.startswith("bytes=") and total > 0:
+                try:
+                    spec = rng.replace("bytes=", "", 1).split(",")[0].strip()
+                    s_str, e_str = spec.split("-", 1)
+                    start = int(s_str) if s_str else 0
+                    end = int(e_str) if e_str else total - 1
+                    start = max(0, min(start, total - 1))
+                    end = max(start, min(end, total - 1))
+                    part = raw[start:end + 1]
+                    self.send_response(206)
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{total}")
+                    self.send_header("Content-Type", mime or "application/octet-stream")
+                    self.send_header("Content-Length", str(len(part)))
+                    self.end_headers()
+                    self.wfile.write(part)
+                    return
+                except Exception:
+                    pass
+
             self.send_response(200)
+            self.send_header("Accept-Ranges", "bytes")
             self.send_header("Content-Type", mime or "application/octet-stream")
-            self.send_header("Content-Length", str(len(raw)))
+            self.send_header("Content-Length", str(total))
             self.end_headers()
             self.wfile.write(raw)
         except Exception:
@@ -491,9 +547,27 @@ def _sha256_file(path: str) -> str:
 
 
 def sync_worker() -> None:
+    last_core_hb = 0.0
     while not STOP_EVENT.is_set():
         cfg = load_cfg()
         srv, tok, wdir = cfg.get("server_url", "").rstrip("/"), cfg.get("api_token", "").strip(), cfg.get("sync_dir", "")
+        dev_id = cfg.get("device_id", "").strip()
+
+        if srv and tok and dev_id and (time.time() - last_core_hb > 30):
+            try:
+                free_gb = max(1, int(shutil.disk_usage(wdir or os.path.expanduser("~")).free / (1024 ** 3)))
+                mac, _ = _get_mac_and_ip()
+                hb_req = urllib.request.Request(
+                    f"{srv}/api/core/heartbeat",
+                    data=json.dumps({"device_id": dev_id, "disk_free_gb": free_gb, "mac_address": mac}).encode("utf-8"),
+                    headers={"Authorization": f"Bearer {tok}", "Content-Type": "application/json"},
+                    method="POST",
+                )
+                urllib.request.urlopen(hb_req, timeout=8)
+                last_core_hb = time.time()
+            except Exception:
+                pass
+
         if srv and tok and wdir:
             os.makedirs(wdir, exist_ok=True)
             st_file = os.path.join(wdir, ".vg_sync_state.json")
@@ -601,7 +675,6 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
             except urllib.error.HTTPError as he:
                 return {"req_id": req_id, "ok": True, "status": he.code, "headers": dict(he.headers), "body_b64": base64.b64encode(he.read()).decode("ascii")}
 
-        # ULTRARYCHLÝ SCREENSHOT (TURBO)
         if cmd == "screenshot":
             b64_img = capture_screen_turbo()
             return {"req_id": req_id, "ok": bool(b64_img), "b64": b64_img}
@@ -634,16 +707,25 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
 
         if cmd == "key_combo" and os.name == "nt":
             u32 = ctypes.windll.user32
-            combo = msg.get("combo", "")
-            vk_map = {"enter": 0x0D, "backspace": 0x08, "esc": 0x1B, "win": 0x5B}
+            combo = str(msg.get("combo", "")).lower()
+            vk_map = {"enter": 0x0D, "backspace": 0x08, "esc": 0x1B, "win": 0x5B, "tab": 0x09, "space": 0x20}
             if combo in vk_map:
                 vk = vk_map[combo]
                 u32.keybd_event(vk, 0, 0, 0)
                 u32.keybd_event(vk, 0, 2, 0)
+            elif combo == "win+d":
+                u32.keybd_event(0x5B, 0, 0, 0); u32.keybd_event(0x44, 0, 0, 0)
+                u32.keybd_event(0x44, 0, 2, 0); u32.keybd_event(0x5B, 0, 2, 0)
             elif combo == "alt+tab":
                 u32.keybd_event(0x12, 0, 0, 0); u32.keybd_event(0x09, 0, 0, 0)
                 u32.keybd_event(0x09, 0, 2, 0); u32.keybd_event(0x12, 0, 2, 0)
-            elif combo in ("ctrl+c", "ctrl+v", "ctrl+s"):
+            elif combo == "alt+f4":
+                u32.keybd_event(0x12, 0, 0, 0); u32.keybd_event(0x73, 0, 0, 0)
+                u32.keybd_event(0x73, 0, 2, 0); u32.keybd_event(0x12, 0, 2, 0)
+            elif combo == "ctrl+shift+esc":
+                u32.keybd_event(0x11, 0, 0, 0); u32.keybd_event(0x10, 0, 0, 0); u32.keybd_event(0x1B, 0, 0, 0)
+                u32.keybd_event(0x1B, 0, 2, 0); u32.keybd_event(0x10, 0, 2, 0); u32.keybd_event(0x11, 0, 2, 0)
+            elif combo in ("ctrl+c", "ctrl+v", "ctrl+s", "ctrl+a", "ctrl+x", "ctrl+z"):
                 k = ord(combo.split("+")[1].upper())
                 u32.keybd_event(0x11, 0, 0, 0); u32.keybd_event(k, 0, 0, 0)
                 u32.keybd_event(k, 0, 2, 0); u32.keybd_event(0x11, 0, 2, 0)
@@ -787,7 +869,7 @@ async def ws_bridge_loop() -> None:
         url = f"{ws_base}/ws/pc-bridge?token={tok}&pc={urllib.parse.quote(cfg.get('pc_name', 'Windows-PC'))}"
         try:
             async with websockets.connect(url, max_size=64 * 1024 * 1024) as ws:
-                log_msg("Bridge 3.2 Turbo připojen (/my-pc ONLINE).")
+                log_msg("Bridge 4.0 Turbo připojen (/my-pc ONLINE).")
                 async def hb():
                     while not STOP_EVENT.is_set():
                         await ws.send(json.dumps({"type": "heartbeat", "stats": get_system_stats()}))
@@ -812,8 +894,8 @@ class VaultGridApp:
     def __init__(self, start_minimized: bool = False) -> None:
         self.cfg = load_cfg()
         self.root = tk.Tk()
-        self.root.title(f"VaultGrid PC Agent v{AGENT_VERSION} TITAN Turbo — Windows 11")
-        self.root.geometry("760x620")
+        self.root.title(f"VaultGrid PC Agent v{AGENT_VERSION} TITAN — Windows 11")
+        self.root.geometry("780x670")
         self.root.configure(bg="#070b12")
 
         style = ttk.Style()
@@ -824,8 +906,8 @@ class VaultGridApp:
 
         header = tk.Frame(self.root, bg="#070b12", padx=16, pady=10)
         header.pack(fill="x")
-        tk.Label(header, text=f"⚡ VaultGrid PC Agent v{AGENT_VERSION} TITAN Turbo", fg="#38bdf8", bg="#070b12", font=("Segoe UI", 15, "bold")).pack(anchor="w")
-        tk.Label(header, text="Turbo Snímání (15 FPS) • Lock Screen • Virtuální disk V:\\ (0 MB) • Edge Tunely • Mesh VPN", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w")
+        tk.Label(header, text=f"⚡ VaultGrid PC Agent v{AGENT_VERSION} TITAN", fg="#38bdf8", bg="#070b12", font=("Segoe UI", 15, "bold")).pack(anchor="w")
+        tk.Label(header, text="1-Klik Párování • Turbo Snímání (20 FPS) • Lock Screen • Virtuální disk V:\\ • Tunely & VPN", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w")
 
         nb = ttk.Notebook(self.root)
         nb.pack(fill="both", expand=True, padx=14, pady=(0, 10))
@@ -833,6 +915,15 @@ class VaultGridApp:
         # --- TAB 1: PŘIPOJENÍ & DISKY ---
         t1 = tk.Frame(nb, bg="#070b12", padx=12, pady=10)
         nb.add(t1, text="Připojení & Disky (V:\\ / Z:\\)")
+
+        # RYCHLÉ 1-KLIK PÁROVÁNÍ 6MÍSTNÝM KÓDEM
+        pair_box = tk.Frame(t1, bg="#0f172a", padx=10, pady=8, highlightbackground="#38bdf8", highlightthickness=1)
+        pair_box.pack(fill="x", pady=(0, 10))
+        tk.Label(pair_box, text="🔗 Rychlé 1-Klik Párování (zadej 6místný kód z /byos):", fg="#38bdf8", bg="#0f172a", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 8))
+        self.pair_code_var = tk.StringVar()
+        tk.Entry(pair_box, textvariable=self.pair_code_var, width=14, bg="#070b12", fg="#fff", font=("Consolas", 11, "bold"), relief="flat", insertbackground="#fff").pack(side="left", ipady=4, padx=4)
+        tk.Button(pair_box, text="⚡ Spárovat PC", command=self.do_pair_code, bg="#38bdf8", fg="#050a14", font=("Segoe UI", 9, "bold"), relief="flat", padx=10, pady=4).pack(side="left", padx=4)
+        tk.Button(pair_box, text="Získat kód", command=lambda: webbrowser.open(self.vars["server_url"].get().rstrip("/") + "/byos"), bg="#1e293b", fg="#cbd5e1", relief="flat", padx=8, pady=4).pack(side="right")
 
         self.vars = {}
         for label, key, secret in [
@@ -920,6 +1011,21 @@ class VaultGridApp:
         self.root.after(4000, lambda: threading.Thread(target=check_and_apply_update, args=(True,), daemon=True).start())
         if start_minimized:
             self.root.withdraw()
+
+    def do_pair_code(self):
+        srv = self.vars["server_url"].get().strip().rstrip("/")
+        code = self.pair_code_var.get().strip()
+        pc_name = self.vars["pc_name"].get().strip()
+        try:
+            res = claim_pairing_code(srv, code, pc_name)
+            self.cfg = load_cfg()
+            self.vars["api_token"].set(res["api_token"])
+            self.vars["username"].set(res.get("owner", "admin"))
+            self.pair_code_var.set("")
+            refresh_vdrive_manifest()
+            messagebox.showinfo("Spárováno!", f"PC '{pc_name}' je propojeno s účtem {res.get('owner')}!")
+        except Exception as exc:
+            messagebox.showerror("Chyba párování", str(exc))
 
     def pick_dir(self):
         d = filedialog.askdirectory()
@@ -1024,8 +1130,17 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--tray", action="store_true")
     parser.add_argument("--upload", default="")
+    parser.add_argument("--pair", default="")
     args = parser.parse_args()
     cfg = load_cfg()
+
+    if args.pair:
+        try:
+            claim_pairing_code(cfg["server_url"], args.pair, cfg.get("pc_name", "Windows-PC"))
+            cfg = load_cfg()
+        except Exception as exc:
+            print(f"Chyba párování: {exc}")
+
     if args.upload:
         if not (cfg.get("server_url") and cfg.get("api_token")):
             messagebox.showerror("VaultGrid", "Nejprve v aplikaci nastavte URL a API token!")
