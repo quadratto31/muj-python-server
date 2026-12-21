@@ -246,10 +246,10 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         </div>
         <div class="vg-v3-nav">
           <a class="vg-v3-nav-item" href="/pass">🔐 VaultPass</a>
+          <a class="vg-v3-nav-item" href="/split">💸 VaultSplit</a>
           <a class="vg-v3-nav-item" href="/continuity">⚡ Continuity</a>
           <a class="vg-v3-nav-item" href="/sos">🆘 SOS</a>
           <a class="vg-v3-nav-item" href="/gaming">🎮 Gaming</a>
-          <a class="vg-v3-nav-item" href="/my-pc">🖥️ Moje PC</a>
           <a class="vg-v3-nav-item" href="/shop">🏪 E-Shop 2.0</a>
           <a class="vg-v3-nav-item" href="/cinema">🎬 Cinema</a>
           <a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
@@ -289,13 +289,13 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
             </div>
             <div class="vg-prod-card">
               <div>
-                <span class="pill pill-accent">ZERO-KNOWLEDGE TREZOR</span>
-                <h3 style="margin:8px 0 4px;">🔐 VaultPass & Dědictví</h3>
-                <div style="font-size:12.5px; color:#94a3b8;">AES-256-GCM trezor hesel přímo v prohlížeči + nouzové dědictví pro rodinu.</div>
+                <span class="pill pill-accent">TREZOR & FINANCE</span>
+                <h3 style="margin:8px 0 4px;">🔐 VaultPass & 💸 VaultSplit</h3>
+                <div style="font-size:12.5px; color:#94a3b8;">AES-256 trezor hesel s dědictvím, rozpočítání účtů s partou + QR a hlídač záruk.</div>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <a class="btn btn-sm btn-primary" href="/pass">Otevřít VaultPass</a>
-                <a class="btn btn-sm" href="/byos">🔗 Core & BYOS</a>
+                <a class="btn btn-sm btn-primary" href="/pass">VaultPass</a>
+                <a class="btn btn-sm" href="/split">💸 VaultSplit & Záruky</a>
               </div>
             </div>
             <div class="vg-prod-card">
@@ -312,11 +312,11 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           </div>
 
           <div class="vg-app-grid">
+            <a class="vg-app-tile" href="/split"><strong>💸 VaultSplit</strong><span style="font-size:11.5px;color:#94a3b8;">Účty s QR & Záruky</span></a>
             <a class="vg-app-tile" href="/pass"><strong>🔐 VaultPass</strong><span style="font-size:11.5px;color:#94a3b8;">Trezor hesel & Dědictví</span></a>
             <a class="vg-app-tile" href="/continuity"><strong>⚡ Continuity</strong><span style="font-size:11.5px;color:#94a3b8;">Mobil ↔ PC Schránka</span></a>
             <a class="vg-app-tile" href="/sos"><strong>🆘 SOS Pomoc</strong><span style="font-size:11.5px;color:#94a3b8;">Podpora jedním odkazem</span></a>
             <a class="vg-app-tile" href="/gaming"><strong>🎮 Cloud Gaming</strong><span style="font-size:11.5px;color:#94a3b8;">Hraní z mobilu i Gamepad</span></a>
-            <a class="vg-app-tile" href="/shop"><strong>🏪 E-Shop 2.0 (QR)</strong><span style="font-size:11.5px;color:#94a3b8;">0 % Provize ze VFS</span></a>
             <a class="vg-app-tile" href="/cinema"><strong>🎬 Cinema PRO & VR</strong><span style="font-size:11.5px;color:#94a3b8;">Watch Party & 3D Sál</span></a>
           </div>
 
@@ -474,7 +474,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
   <div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
     <div id="vg-omnibar-box">
-      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, funkce, VaultPass, Gaming..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
+      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, funkce, VaultSplit, VaultPass..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
       <div class="vg-omni-results" id="vg-omni-results"></div>
     </div>
   </div>
@@ -489,6 +489,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         id: 'home', icon: '🏠', label: 'Přehled & Produkty',
         tabs: [
           { type: 'view', target: 'dashboard', label: '🚀 Launchpad & Přehled' },
+          { type: 'link', href: '/split', label: '💸 VaultSplit & Záruky' },
           { type: 'link', href: '/pass', label: '🔐 VaultPass (Hesla)' },
           { type: 'link', href: '/continuity', label: '⚡ Continuity (Mobil↔PC)' },
           { type: 'link', href: '/sos', label: '🆘 SOS Pomoc' },
@@ -518,11 +519,11 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       {
         id: 'media', icon: '🍿', label: 'Kino, Web & Byznys',
         tabs: [
-          { type: 'link', href: '/cinema', label: '🎬 Cinema PRO & 3D VR' },
+          { type: 'link', href: '/split', label: '💸 VaultSplit & Záruky' },
           { type: 'link', href: '/shop', label: '🏪 E-Shop 2.0 (QR 0%)' },
+          { type: 'link', href: '/cinema', label: '🎬 Cinema PRO & 3D VR' },
           { type: 'view', target: 'studio', label: 'Code Studio & Weby' },
           { type: 'link', href: '/tv', label: '📺 Smart TV Režim' },
-          { type: 'link', href: '/watch', label: '🍿 Watch Party' },
           { type: 'link', href: '/photos', label: '📸 Mobilní Fotky' },
           { type: 'link', href: '/meet', label: '🎥 Meet' }
         ]
@@ -767,6 +768,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         query = (q or "").strip().lower()
         items = []
         default_actions = [
+            {"title": "VaultSplit & Hlídač Záruk (QR vyrovnání)", "desc": "Rozpočítání účtů s přáteli + QR platby + hlídač záruk", "icon": "💸", "category": "Finance", "action": "url", "url": "/split"},
             {"title": "VaultPass (Zero-Knowledge Trezor hesel)", "desc": "Hesla, PINy, generátor a nouzové dědictví", "icon": "🔐", "category": "Bezpečnost", "action": "url", "url": "/pass"},
             {"title": "Cloud Gaming (Hraj PC hry z mobilu)", "desc": "Dotykový herní ovladač na displeji i fyzický Gamepad", "icon": "🎮", "category": "Gaming", "action": "url", "url": "/gaming"},
             {"title": "SOS Vzdálená Pomoc jedním odkazem", "desc": "Podpora pro rodiče a klienty bez registrace", "icon": "🆘", "category": "SOS", "action": "url", "url": "/sos"},
@@ -780,7 +782,6 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
             {"title": "VaultGrid VR OS", "desc": "3D Brýle & Mixed Reality", "icon": "🥽", "category": "VR", "action": "url", "url": "/vr"},
             {"title": "Pozvánky & Bonusy (+GB)", "desc": "Pozvi přátele a získej +50 GB zdarma", "icon": "🎁", "category": "Bonus", "action": "url", "url": "/growth"},
             {"title": "Security Shield (A+)", "desc": "WAF, Audit & Ochrana proti útokům", "icon": "🛡️", "category": "Bezpečnost", "action": "url", "url": "/security"},
-            {"title": "1-Click App Store", "desc": "Docker aplikace & Smart Home", "icon": "📦", "category": "Apps", "action": "url", "url": "/apps"},
             {"title": "Stáhnout Windows 11 .EXE", "desc": "Virtuální disk V:\\ a PC Agent", "icon": "💻", "category": "Stažení", "action": "url", "url": "/api/agent/download-exe"},
         ]
         for act in default_actions:
