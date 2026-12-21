@@ -250,9 +250,9 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           <a class="vg-v3-nav-item" href="/desktop">✨ OS Desktop</a>
           <a class="vg-v3-nav-item" href="/my-pc">🖥️ Moje PC</a>
           <a class="vg-v3-nav-item" href="/byos">🔗 Core & BYOS</a>
+          <a class="vg-v3-nav-item" href="/shop">🏪 E-Shop 2.0</a>
           <a class="vg-v3-nav-item" href="/tv">📺 TV Kino</a>
           <a class="vg-v3-nav-item" href="/vr">🥽 VR OS</a>
-          <a class="vg-v3-nav-item" href="/commerce">🛒 E-Shop</a>
           <a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
         </div>
       </header>
@@ -301,22 +301,22 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
             </div>
             <div class="vg-prod-card">
               <div>
-                <span class="pill">AI & MULTI-DEVICE</span>
-                <h3 style="margin:8px 0 4px;">🤖 AI Autopilot & Aplikace</h3>
-                <div style="font-size:12.5px; color:#94a3b8;">Ctrl+K AI nad soubory, virtuální disk V:\ na Windows 11, Android .APK.</div>
+                <span class="pill pill-ok">0 % PROVIZE • QR PLATBY</span>
+                <h3 style="margin:8px 0 4px;">🏪 VaultCommerce 2.0</h3>
+                <div style="font-size:12.5px; color:#94a3b8;">Vytvoř E-Shop ze složky VFS s českým bankovním QR kódem a fakturami.</div>
               </div>
               <div style="display:flex; gap:6px;">
-                <a class="btn btn-sm btn-primary" href="/ai">Spustit AI</a>
-                <a class="btn btn-sm" href="/api/agent/download-exe">Windows .EXE</a>
+                <a class="btn btn-sm btn-primary" href="/shop">Spustit E-Shop 2.0</a>
+                <a class="btn btn-sm" href="/ai">🤖 AI Autopilot</a>
               </div>
             </div>
           </div>
 
           <div class="vg-app-grid">
             <a class="vg-app-tile" href="/ai"><strong>🤖 AI Autopilot</strong><span style="font-size:11.5px;color:#94a3b8;">Weby, Slidy & RAG</span></a>
-            <a class="vg-app-tile" href="/my-pc"><strong>🖥️ Moje PC</strong><span style="font-size:11.5px;color:#94a3b8;">TeamViewer & WoL</span></a>
+            <a class="vg-app-tile" href="/my-pc"><strong>🖥️ Moje PC 4.0</strong><span style="font-size:11.5px;color:#94a3b8;">TeamViewer & Gaming</span></a>
             <a class="vg-app-tile" href="/byos"><strong>🔗 Core & BYOS</strong><span style="font-size:11.5px;color:#94a3b8;">1-Klik Párování & Disky</span></a>
-            <a class="vg-app-tile" href="/commerce"><strong>🛒 E-Shop Engine</strong><span style="font-size:11.5px;color:#94a3b8;">Prodej ze složky VFS</span></a>
+            <a class="vg-app-tile" href="/shop"><strong>🏪 E-Shop 2.0 (QR)</strong><span style="font-size:11.5px;color:#94a3b8;">0 % Provize ze VFS</span></a>
             <a class="vg-app-tile" href="/tv"><strong>📺 Smart TV Kino</strong><span style="font-size:11.5px;color:#94a3b8;">Filmy & Watch Party</span></a>
             <a class="vg-app-tile" href="/astra"><strong>🧠 Astra Kamera AI</strong><span style="font-size:11.5px;color:#94a3b8;">AI vidění & učitel</span></a>
           </div>
@@ -510,7 +510,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         id: 'pc', icon: '🖥️', label: 'VaultGrid Core & PC',
         tabs: [
           { type: 'link', href: '/byos', label: '🔗 1-Klik Párování & Core' },
-          { type: 'link', href: '/my-pc', label: '🖱️ Moje PC (TeamViewer)' },
+          { type: 'link', href: '/my-pc', label: '🖱️ Moje PC 4.0 (TeamViewer)' },
           { type: 'link', href: '/tunnels', label: '🌐 Edge Tunely & VPN' },
           { type: 'link', href: '/apps', label: '📦 Docker Store' }
         ]
@@ -518,12 +518,12 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       {
         id: 'media', icon: '🍿', label: 'Kino, Web & Byznys',
         tabs: [
+          { type: 'link', href: '/shop', label: '🏪 E-Shop 2.0 (QR 0%)' },
           { type: 'view', target: 'studio', label: 'Code Studio & Weby' },
           { type: 'link', href: '/tv', label: '📺 Smart TV Režim' },
           { type: 'link', href: '/watch', label: '🍿 Watch Party' },
           { type: 'link', href: '/photos', label: '📸 Mobilní Fotky' },
-          { type: 'link', href: '/meet', label: '🎥 Meet' },
-          { type: 'link', href: '/commerce', label: '🛒 E-Shop' }
+          { type: 'link', href: '/meet', label: '🎥 Meet' }
         ]
       },
       {
@@ -596,7 +596,6 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       else toast(d.detail || 'Chyba', true);
     };
 
-    // OMNIBAR S AI AUTOPILOTEM
     var overlay = document.getElementById('vg-omnibar-overlay');
     var input = document.getElementById('vg-omni-input');
     var results = document.getElementById('vg-omni-results');
@@ -793,11 +792,11 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         query = (q or "").strip().lower()
         items = []
         default_actions = [
+            {"title": "VaultCommerce 2.0 (E-Shop s QR platbou 0%)", "desc": "Prodej ze složky VFS bez poplatků a provizí", "icon": "🏪", "category": "Byznys", "action": "url", "url": "/shop"},
             {"title": "AI Autopilot Studio", "desc": "Tvorba webů, prezentací, poznámek a dotazy nad VFS", "icon": "🤖", "category": "AI", "action": "url", "url": "/ai"},
             {"title": "1-Klik Párování PC & Vlastní Disk (BYOS)", "desc": "Spáruj domácí PC 6místným kódem nebo přidej HF/S3 disk", "icon": "🔗", "category": "Core", "action": "url", "url": "/byos"},
-            {"title": "Moje PC (TeamViewer & Wake-on-LAN)", "desc": "Ovládání plochy a disků PC", "icon": "🖥️", "category": "PC", "action": "url", "url": "/my-pc"},
+            {"title": "Moje PC 4.0 (TeamViewer & Wake-on-LAN)", "desc": "Ovládání plochy, Gamepad mód a disky PC", "icon": "🖥️", "category": "PC", "action": "url", "url": "/my-pc"},
             {"title": "VaultGrid Meet (Videohovory)", "desc": "Neomezené WebRTC videohovory bez limitu", "icon": "🎥", "category": "Komunikace", "action": "url", "url": "/meet"},
-            {"title": "VaultGrid Commerce (E-Shop)", "desc": "Vlastní obchod ze složky VFS", "icon": "🛒", "category": "Byznys", "action": "url", "url": "/commerce"},
             {"title": "OS Desktop s okny", "desc": "Prostorová pracovní plocha", "icon": "✨", "category": "OS", "action": "url", "url": "/desktop"},
             {"title": "VaultGrid VR OS", "desc": "3D Brýle & Mixed Reality", "icon": "🥽", "category": "VR", "action": "url", "url": "/vr"},
             {"title": "Pozvánky & Bonusy (+GB)", "desc": "Pozvi přátele a získej +50 GB zdarma", "icon": "🎁", "category": "Bonus", "action": "url", "url": "/growth"},
