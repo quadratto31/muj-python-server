@@ -1,15 +1,16 @@
 #!/usr/bin/env python3
 """
-VaultGrid PC Agent 4.0 TITAN (Complete Edition)
-- 1-Klik Párování 6místným kódem z /byos (bez kopírování tokenů)
-- Ultrarychlé snímání obrazovky přes mss (10-20 FPS)
-- Podpora zamknuté obrazovky Windows (přepnutí kontextu na Winlogon)
+VaultGrid PC Agent 4.1 TITAN (Continuity + Core Edition)
+- Universal Continuity: Mobil <-> PC Schránka (UTF-8), WarpBeam AirDrop & Ovládání médií
+- 1-Klik Párování 6místným kódem z /byos
+- Ultrarychlé snímání obrazovky přes mss (10-20 FPS) + Lock Screen (Winlogon)
 - TeamViewer 4.0 ovládání myší, klávesnicí i Gamepadem
 - Virtuální disk V:\ (0 MB na SSD, HTTP Range stream)
 - Edge HTTPS Tunely & Zero-Trust Mesh VPN
 """
 import io
 import os
+import re
 import sys
 import json
 import time
@@ -45,10 +46,11 @@ from PIL import Image
 if os.name == "nt":
     import winreg
 
-AGENT_VERSION = "4.0.0"
+AGENT_VERSION = "4.1.0"
 DEFAULT_GITHUB_REPO = "quadratto31/muj-python-server"
 APP_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "VaultGrid")
 VDRIVE_CACHE_DIR = os.path.join(APP_DIR, "vdrive_cache")
+BEAM_DIR = os.path.join(os.path.expanduser("~"), "Downloads", "VaultGridBeam")
 os.makedirs(APP_DIR, exist_ok=True)
 os.makedirs(VDRIVE_CACHE_DIR, exist_ok=True)
 
@@ -134,7 +136,7 @@ def check_and_apply_update(silent: bool = False) -> None:
     repo = (cfg.get("github_repo") or DEFAULT_GITHUB_REPO).strip()
     api_url = f"https://api.github.com/repos/{repo}/releases/tags/agent-latest"
     try:
-        req = urllib.request.Request(api_url, headers={"User-Agent": "VaultGrid-Updater/4.0"})
+        req = urllib.request.Request(api_url, headers={"User-Agent": "VaultGrid-Updater/4.1"})
         with urllib.request.urlopen(req, timeout=10) as resp:
             rel = json.loads(resp.read().decode("utf-8"))
         exe_asset = next((a for a in (rel.get("assets") or []) if a.get("name") == "VaultGrid-Agent.exe"), None)
@@ -620,6 +622,47 @@ def _is_path_allowed(path: str, cfg: dict) -> bool:
 def handle_rpc(msg: dict, cfg: dict) -> dict:
     req_id, cmd = msg.get("req_id", ""), msg.get("cmd", "")
     try:
+        # UNIVERSAL CONTINUITY: SCHRÁNKA, WARPBEAM A MÉDIA
+        if cmd == "clipboard_set" and os.name == "nt":
+            b64_txt = re.sub(r"[^A-Za-z0-9+/=]", "", str(msg.get("b64") or ""))
+            ps = f"[System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64_txt}')) | Set-Clipboard"
+            subprocess.run(["powershell", "-NoProfile", "-Command", ps], creationflags=NO_WIN, timeout=8)
+            log_msg("[Continuity] Text z mobilu uložen do schránky PC (Ctrl+V).")
+            return {"req_id": req_id, "ok": True}
+
+        if cmd == "clipboard_get" and os.name == "nt":
+            ps = "$t = Get-Clipboard -Raw; if ($t) { [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes($t)) }"
+            res = subprocess.run(["powershell", "-NoProfile", "-Command", ps], capture_output=True, text=True, creationflags=NO_WIN, timeout=8)
+            return {"req_id": req_id, "ok": True, "b64": (res.stdout or "").strip()}
+
+        if cmd == "beam_open":
+            url = str(msg.get("url") or "").strip()
+            if url and (url.startswith("http://") or url.startswith("https://")):
+                webbrowser.open(url)
+                log_msg(f"[WarpBeam] Otevřen odkaz z mobilu: {url}")
+                return {"req_id": req_id, "ok": True}
+            if msg.get("b64") and msg.get("name"):
+                os.makedirs(BEAM_DIR, exist_ok=True)
+                safe_fn = re.sub(r"[^a-zA-Z0-9._-]", "_", os.path.basename(msg["name"]))
+                dest = os.path.join(BEAM_DIR, safe_fn)
+                with open(dest, "wb") as fp:
+                    fp.write(base64.b64decode(msg["b64"]))
+                if os.name == "nt":
+                    os.startfile(dest)
+                log_msg(f"[WarpBeam] Přijat a otevřen soubor z mobilu: {safe_fn}")
+                return {"req_id": req_id, "ok": True}
+            return {"req_id": req_id, "ok": False, "error": "Neplatný WarpBeam požadavek"}
+
+        if cmd == "media_key" and os.name == "nt":
+            u32 = ctypes.windll.user32
+            kmap = {"mute": 0xAD, "vol_down": 0xAE, "vol_up": 0xAF, "next": 0xB0, "prev": 0xB1, "play_pause": 0xB3}
+            vk = kmap.get(str(msg.get("key") or "").lower())
+            if vk:
+                u32.keybd_event(vk, 0, 0, 0)
+                u32.keybd_event(vk, 0, 2, 0)
+                return {"req_id": req_id, "ok": True}
+            return {"req_id": req_id, "ok": False, "error": "Neznámá mediální klávesa"}
+
         if cmd == "ls":
             path = (msg.get("path") or "").strip()
             if not path:
@@ -869,7 +912,7 @@ async def ws_bridge_loop() -> None:
         url = f"{ws_base}/ws/pc-bridge?token={tok}&pc={urllib.parse.quote(cfg.get('pc_name', 'Windows-PC'))}"
         try:
             async with websockets.connect(url, max_size=64 * 1024 * 1024) as ws:
-                log_msg("Bridge 4.0 Turbo připojen (/my-pc ONLINE).")
+                log_msg("Bridge 4.1 Turbo připojen (/my-pc & /continuity ONLINE).")
                 async def hb():
                     while not STOP_EVENT.is_set():
                         await ws.send(json.dumps({"type": "heartbeat", "stats": get_system_stats()}))
@@ -907,16 +950,14 @@ class VaultGridApp:
         header = tk.Frame(self.root, bg="#070b12", padx=16, pady=10)
         header.pack(fill="x")
         tk.Label(header, text=f"⚡ VaultGrid PC Agent v{AGENT_VERSION} TITAN", fg="#38bdf8", bg="#070b12", font=("Segoe UI", 15, "bold")).pack(anchor="w")
-        tk.Label(header, text="1-Klik Párování • Turbo Snímání (20 FPS) • Lock Screen • Virtuální disk V:\\ • Tunely & VPN", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w")
+        tk.Label(header, text="Universal Continuity • 1-Klik Párování • Turbo Snímání • Disk V:\\ • Tunely & VPN", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w")
 
         nb = ttk.Notebook(self.root)
         nb.pack(fill="both", expand=True, padx=14, pady=(0, 10))
 
-        # --- TAB 1: PŘIPOJENÍ & DISKY ---
         t1 = tk.Frame(nb, bg="#070b12", padx=12, pady=10)
         nb.add(t1, text="Připojení & Disky (V:\\ / Z:\\)")
 
-        # RYCHLÉ 1-KLIK PÁROVÁNÍ 6MÍSTNÝM KÓDEM
         pair_box = tk.Frame(t1, bg="#0f172a", padx=10, pady=8, highlightbackground="#38bdf8", highlightthickness=1)
         pair_box.pack(fill="x", pady=(0, 10))
         tk.Label(pair_box, text="🔗 Rychlé 1-Klik Párování (zadej 6místný kód z /byos):", fg="#38bdf8", bg="#0f172a", font=("Segoe UI", 9, "bold")).pack(side="left", padx=(0, 8))
@@ -956,10 +997,9 @@ class VaultGridApp:
         self.log_box = tk.Text(t1, height=11, bg="#02050c", fg="#38bdf8", font=("Consolas", 9), relief="flat")
         self.log_box.pack(fill="both", expand=True, pady=(8, 0))
 
-        # --- TAB 2: EDGE TUNELY ---
         t2 = tk.Frame(nb, bg="#070b12", padx=12, pady=10)
         nb.add(t2, text="Edge Tunely (/t/...)")
-        tk.Label(t2, text="Vystavte lokální web, Ollama AI nebo Docker z tohoto PC na veřejnou adresu /t/{slug}/", fg="#94a3b8", bg="#070b12").pack(anchor="w", pady=(0, 8))
+        tk.Label(t2, text="Vystavte lokální web nebo Docker z tohoto PC na veřejnou adresu /t/{slug}/", fg="#94a3b8", bg="#070b12").pack(anchor="w", pady=(0, 8))
 
         r2 = tk.Frame(t2, bg="#070b12")
         r2.pack(fill="x", pady=4)
@@ -981,7 +1021,6 @@ class VaultGridApp:
         tk.Button(b2, text="Otevřít /tunnels v prohlížeči", command=lambda: webbrowser.open(self.vars["server_url"].get().rstrip("/") + "/tunnels"), bg="#1e293b", fg="#fff", relief="flat", padx=10, pady=5).pack(side="right")
         self.refresh_tunnel_list()
 
-        # --- TAB 3: ZERO-TRUST MESH VPN ---
         t3 = tk.Frame(nb, bg="#070b12", padx=12, pady=10)
         nb.add(t3, text="Zero-Trust VPN (RDP / LAN)")
         tk.Label(t3, text="Připojte se z tohoto PC ke Vzdálené ploše (RDP 3389), routeru nebo NASu na jiném vašem PC:", fg="#94a3b8", bg="#070b12").pack(anchor="w", pady=(0, 10))
