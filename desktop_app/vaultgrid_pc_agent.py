@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
-VaultGrid PC Agent 4.1 TITAN (Continuity + Core Edition)
+VaultGrid PC Agent 4.2 TITAN (Cloud Gaming + Continuity + Core Edition)
+- Cloud Gaming: Skutečné herní držení kláves (key_state down/up se ScanCode)
 - Universal Continuity: Mobil <-> PC Schránka (UTF-8), WarpBeam AirDrop & Ovládání médií
 - 1-Klik Párování 6místným kódem z /byos
-- Ultrarychlé snímání obrazovky přes mss (10-20 FPS) + Lock Screen (Winlogon)
-- TeamViewer 4.0 ovládání myší, klávesnicí i Gamepadem
+- Ultrarychlé snímání obrazovky přes mss (15-20+ FPS) + Lock Screen (Winlogon)
 - Virtuální disk V:\ (0 MB na SSD, HTTP Range stream)
 - Edge HTTPS Tunely & Zero-Trust Mesh VPN
 """
@@ -46,7 +46,7 @@ from PIL import Image
 if os.name == "nt":
     import winreg
 
-AGENT_VERSION = "4.1.0"
+AGENT_VERSION = "4.2.0"
 DEFAULT_GITHUB_REPO = "quadratto31/muj-python-server"
 APP_DIR = os.path.join(os.environ.get("LOCALAPPDATA", os.path.expanduser("~")), "VaultGrid")
 VDRIVE_CACHE_DIR = os.path.join(APP_DIR, "vdrive_cache")
@@ -136,7 +136,7 @@ def check_and_apply_update(silent: bool = False) -> None:
     repo = (cfg.get("github_repo") or DEFAULT_GITHUB_REPO).strip()
     api_url = f"https://api.github.com/repos/{repo}/releases/tags/agent-latest"
     try:
-        req = urllib.request.Request(api_url, headers={"User-Agent": "VaultGrid-Updater/4.1"})
+        req = urllib.request.Request(api_url, headers={"User-Agent": "VaultGrid-Updater/4.2"})
         with urllib.request.urlopen(req, timeout=10) as resp:
             rel = json.loads(resp.read().decode("utf-8"))
         exe_asset = next((a for a in (rel.get("assets") or []) if a.get("name") == "VaultGrid-Agent.exe"), None)
@@ -209,7 +209,8 @@ def get_system_stats() -> dict:
     return {"cpu": cpu, "ram": ram, "drives": get_windows_drives(), "tunnels": cfg.get("tunnels", []), "mac": mac, "local_ip": ip}
 
 
-def capture_screen_turbo() -> str:
+def capture_screen_turbo(quality: int = 52) -> str:
+    q = max(25, min(85, int(quality or 52)))
     if os.name == "nt":
         try:
             hdesk = ctypes.windll.user32.OpenDesktopW("Winlogon", 0, False, 0x0100)
@@ -229,7 +230,7 @@ def capture_screen_turbo() -> str:
                     ratio = 1280.0 / img.width
                     img = img.resize((1280, int(img.height * ratio)), Image.Resampling.BILINEAR)
                 buf = io.BytesIO()
-                img.save(buf, format="JPEG", quality=52, optimize=False)
+                img.save(buf, format="JPEG", quality=q, optimize=False)
                 return base64.b64encode(buf.getvalue()).decode("ascii")
         except Exception:
             pass
@@ -241,7 +242,7 @@ def capture_screen_turbo() -> str:
             ratio = 1280.0 / img.width
             img = img.resize((1280, int(img.height * ratio)))
         buf = io.BytesIO()
-        img.convert("RGB").save(buf, format="JPEG", quality=52)
+        img.convert("RGB").save(buf, format="JPEG", quality=q)
         return base64.b64encode(buf.getvalue()).decode("ascii")
     except Exception:
         return ""
@@ -622,7 +623,25 @@ def _is_path_allowed(path: str, cfg: dict) -> bool:
 def handle_rpc(msg: dict, cfg: dict) -> dict:
     req_id, cmd = msg.get("req_id", ""), msg.get("cmd", "")
     try:
-        # UNIVERSAL CONTINUITY: SCHRÁNKA, WARPBEAM A MÉDIA
+        if cmd == "key_state" and os.name == "nt":
+            u32 = ctypes.windll.user32
+            k = str(msg.get("key") or "").lower()
+            st = str(msg.get("state") or "down").lower()
+            game_vk = {
+                "w": 0x57, "a": 0x41, "s": 0x53, "d": 0x44,
+                "e": 0x45, "f": 0x46, "q": 0x51, "r": 0x52,
+                "space": 0x20, "shift": 0xA0, "ctrl": 0xA2,
+                "esc": 0x1B, "enter": 0x0D, "tab": 0x09,
+                "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
+            }
+            vk = game_vk.get(k)
+            if vk:
+                scan = u32.MapVirtualKeyW(vk, 0)
+                flags = 0 if st == "down" else 2
+                u32.keybd_event(vk, scan, flags, 0)
+                return {"req_id": req_id, "ok": True}
+            return {"req_id": req_id, "ok": False, "error": "Neznámá klávesa"}
+
         if cmd == "clipboard_set" and os.name == "nt":
             b64_txt = re.sub(r"[^A-Za-z0-9+/=]", "", str(msg.get("b64") or ""))
             ps = f"[System.Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{b64_txt}')) | Set-Clipboard"
@@ -719,7 +738,7 @@ def handle_rpc(msg: dict, cfg: dict) -> dict:
                 return {"req_id": req_id, "ok": True, "status": he.code, "headers": dict(he.headers), "body_b64": base64.b64encode(he.read()).decode("ascii")}
 
         if cmd == "screenshot":
-            b64_img = capture_screen_turbo()
+            b64_img = capture_screen_turbo(int(msg.get("quality") or 52))
             return {"req_id": req_id, "ok": bool(b64_img), "b64": b64_img}
 
         if cmd == "mouse_click" and os.name == "nt":
@@ -912,7 +931,7 @@ async def ws_bridge_loop() -> None:
         url = f"{ws_base}/ws/pc-bridge?token={tok}&pc={urllib.parse.quote(cfg.get('pc_name', 'Windows-PC'))}"
         try:
             async with websockets.connect(url, max_size=64 * 1024 * 1024) as ws:
-                log_msg("Bridge 4.1 Turbo připojen (/my-pc & /continuity ONLINE).")
+                log_msg("Bridge 4.2 Gaming & Continuity připojen.")
                 async def hb():
                     while not STOP_EVENT.is_set():
                         await ws.send(json.dumps({"type": "heartbeat", "stats": get_system_stats()}))
@@ -950,7 +969,7 @@ class VaultGridApp:
         header = tk.Frame(self.root, bg="#070b12", padx=16, pady=10)
         header.pack(fill="x")
         tk.Label(header, text=f"⚡ VaultGrid PC Agent v{AGENT_VERSION} TITAN", fg="#38bdf8", bg="#070b12", font=("Segoe UI", 15, "bold")).pack(anchor="w")
-        tk.Label(header, text="Universal Continuity • 1-Klik Párování • Turbo Snímání • Disk V:\\ • Tunely & VPN", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w")
+        tk.Label(header, text="Cloud Gaming • Universal Continuity • 1-Klik Párování • Disk V:\\ • Tunely & VPN", fg="#94a3b8", bg="#070b12", font=("Segoe UI", 9)).pack(anchor="w")
 
         nb = ttk.Notebook(self.root)
         nb.pack(fill="both", expand=True, padx=14, pady=(0, 10))
