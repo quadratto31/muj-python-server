@@ -246,12 +246,12 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         </div>
         <div class="vg-v3-nav">
           <a class="vg-v3-nav-item" href="/continuity">⚡ Continuity</a>
-          <a class="vg-v3-nav-item" href="/sos">🆘 SOS Pomoc</a>
-          <a class="vg-v3-nav-item" href="/desktop">✨ OS Desktop</a>
+          <a class="vg-v3-nav-item" href="/sos">🆘 SOS</a>
+          <a class="vg-v3-nav-item" href="/gaming">🎮 Gaming</a>
           <a class="vg-v3-nav-item" href="/my-pc">🖥️ Moje PC</a>
-          <a class="vg-v3-nav-item" href="/byos">🔗 Core & BYOS</a>
+          <a class="vg-v3-nav-item" href="/byos">🔗 BYOS</a>
           <a class="vg-v3-nav-item" href="/shop">🏪 E-Shop 2.0</a>
-          <a class="vg-v3-nav-item" href="/cinema">🎬 Cinema & VR</a>
+          <a class="vg-v3-nav-item" href="/cinema">🎬 Cinema</a>
           <a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
         </div>
       </header>
@@ -289,13 +289,13 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
             </div>
             <div class="vg-prod-card">
               <div>
-                <span class="pill pill-accent">VLASTNÍ HARDWARE</span>
-                <h3 style="margin:8px 0 4px;">🖥️ VaultGrid Core 2.0</h3>
-                <div style="font-size:12.5px; color:#94a3b8;">Přeměňte vlastní PC/server na privátní cloud bez placení za gigabajty.</div>
+                <span class="pill pill-accent">HRY & VLASTNÍ HARDWARE</span>
+                <h3 style="margin:8px 0 4px;">🎮 Cloud Gaming & Core 2.0</h3>
+                <div style="font-size:12.5px; color:#94a3b8;">Hraj PC hry na mobilu s dotykovým HUDem nebo připoj vlastní PC jako NAS.</div>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <a class="btn btn-sm btn-primary" href="/byos">🔗 Spárovat PC (Kód)</a>
-                <button class="btn btn-sm" onclick="openCoreInstallModal()">Nainstalovat Core</button>
+                <a class="btn btn-sm btn-primary" href="/gaming">🎮 Spustit Gaming</a>
+                <a class="btn btn-sm" href="/byos">🔗 Spárovat PC</a>
               </div>
             </div>
             <div class="vg-prod-card">
@@ -314,8 +314,8 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           <div class="vg-app-grid">
             <a class="vg-app-tile" href="/continuity"><strong>⚡ Continuity</strong><span style="font-size:11.5px;color:#94a3b8;">Mobil ↔ PC Schránka</span></a>
             <a class="vg-app-tile" href="/sos"><strong>🆘 SOS Pomoc</strong><span style="font-size:11.5px;color:#94a3b8;">Podpora jedním odkazem</span></a>
-            <a class="vg-app-tile" href="/my-pc"><strong>🖥️ Moje PC 4.0</strong><span style="font-size:11.5px;color:#94a3b8;">TeamViewer & Gaming</span></a>
-            <a class="vg-app-tile" href="/byos"><strong>🔗 Core & BYOS</strong><span style="font-size:11.5px;color:#94a3b8;">1-Klik Párování & Disky</span></a>
+            <a class="vg-app-tile" href="/gaming"><strong>🎮 Cloud Gaming</strong><span style="font-size:11.5px;color:#94a3b8;">Hraní z mobilu i Gamepad</span></a>
+            <a class="vg-app-tile" href="/my-pc"><strong>🖥️ Moje PC 4.0</strong><span style="font-size:11.5px;color:#94a3b8;">TeamViewer & WoL</span></a>
             <a class="vg-app-tile" href="/shop"><strong>🏪 E-Shop 2.0 (QR)</strong><span style="font-size:11.5px;color:#94a3b8;">0 % Provize ze VFS</span></a>
             <a class="vg-app-tile" href="/cinema"><strong>🎬 Cinema PRO & VR</strong><span style="font-size:11.5px;color:#94a3b8;">Watch Party & 3D Sál</span></a>
           </div>
@@ -474,7 +474,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
   <div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
     <div id="vg-omnibar-box">
-      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, funkce, schránku, SOS..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
+      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, funkce, Gaming, SOS..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
       <div class="vg-omni-results" id="vg-omni-results"></div>
     </div>
   </div>
@@ -491,8 +491,8 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           { type: 'view', target: 'dashboard', label: '🚀 Launchpad & Přehled' },
           { type: 'link', href: '/continuity', label: '⚡ Continuity (Mobil↔PC)' },
           { type: 'link', href: '/sos', label: '🆘 SOS Pomoc' },
+          { type: 'link', href: '/gaming', label: '🎮 Cloud Gaming' },
           { type: 'link', href: '/growth', label: '🎁 Pozvánky & +GB' },
-          { type: 'link', href: '/welcome', label: '🌐 Veřejný Web' },
           { type: 'link', href: '/desktop', label: '✨ OS Desktop' }
         ]
       },
@@ -507,12 +507,12 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       {
         id: 'pc', icon: '🖥️', label: 'VaultGrid Core & PC',
         tabs: [
+          { type: 'link', href: '/gaming', label: '🎮 Cloud Gaming' },
           { type: 'link', href: '/continuity', label: '⚡ Universal Continuity' },
           { type: 'link', href: '/sos', label: '🆘 SOS Vzdálená Pomoc' },
           { type: 'link', href: '/byos', label: '🔗 1-Klik Párování & Core' },
           { type: 'link', href: '/my-pc', label: '🖱️ Moje PC 4.0 (TeamViewer)' },
-          { type: 'link', href: '/tunnels', label: '🌐 Edge Tunely & VPN' },
-          { type: 'link', href: '/apps', label: '📦 Docker Store' }
+          { type: 'link', href: '/tunnels', label: '🌐 Edge Tunely & VPN' }
         ]
       },
       {
@@ -766,6 +766,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         query = (q or "").strip().lower()
         items = []
         default_actions = [
+            {"title": "Cloud Gaming (Hraj PC hry z mobilu)", "desc": "Dotykový herní ovladač na displeji i fyzický Gamepad", "icon": "🎮", "category": "Gaming", "action": "url", "url": "/gaming"},
             {"title": "SOS Vzdálená Pomoc jedním odkazem", "desc": "Podpora pro rodiče a klienty bez registrace", "icon": "🆘", "category": "SOS", "action": "url", "url": "/sos"},
             {"title": "Universal Continuity (Mobil ↔ PC Schránka & AirDrop)", "desc": "Pošli schránku, odkaz, fotku nebo ovládání médií rovnou do PC", "icon": "⚡", "category": "Continuity", "action": "url", "url": "/continuity"},
             {"title": "Cinema PRO & 3D VR Sál (Watch Party)", "desc": "Přehrávač filmů, pokračování ze vteřiny a 3D plátno", "icon": "🎬", "category": "Média", "action": "url", "url": "/cinema"},
