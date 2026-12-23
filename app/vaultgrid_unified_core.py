@@ -245,7 +245,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
         <div class="vg-v3-nav">
-          <a class="vg-v3-nav-item" href="/hardware">🤖 Arduino HW</a>
+          <a class="vg-v3-nav-item" href="/swarm">🌐 VaultSwarm</a>
           <a class="vg-v3-nav-item" href="/pass">🔐 VaultPass</a>
           <a class="vg-v3-nav-item" href="/split">💸 VaultSplit</a>
           <a class="vg-v3-nav-item" href="/continuity">⚡ Continuity</a>
@@ -278,13 +278,13 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           <div class="vg-prod-suite">
             <div class="vg-prod-card hi">
               <div>
-                <span class="pill pill-ok">FYZICKÝ HARDWARE NA STOLE</span>
-                <h3 style="margin:8px 0 4px;">🤖 Arduino Uno Hardware Hub</h3>
-                <div style="font-size:12.5px; color:#94a3b8;">Servo pokladna pro E-Shop, RGB maják, fyzický Power spínač a Panic tlačítko.</div>
+                <span class="pill pill-ok">CLOUD PŘÁTEL ZA 0 KČ</span>
+                <h3 style="margin:8px 0 4px;">🌐 VaultSwarm & Cloud</h3>
+                <div style="font-size:12.5px; color:#94a3b8;">Šifrované ukládání na disky přátel v kruhu nebo vlastní BYOS disk pooly.</div>
               </div>
               <div style="display:flex; gap:6px;">
-                <a class="btn btn-sm btn-primary" href="/hardware">Otevřít Hardware Hub</a>
-                <a class="btn btn-sm" href="/continuity">⚡ Continuity</a>
+                <a class="btn btn-sm btn-primary" href="/swarm">Otevřít VaultSwarm</a>
+                <button class="btn btn-sm" onclick="goView('files')">Správce VFS</button>
               </div>
             </div>
             <div class="vg-prod-card">
@@ -312,7 +312,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           </div>
 
           <div class="vg-app-grid">
-            <a class="vg-app-tile" href="/hardware"><strong>🤖 Arduino Uno</strong><span style="font-size:11.5px;color:#94a3b8;">Servo, RGB & Tlačítko</span></a>
+            <a class="vg-app-tile" href="/swarm"><strong>🌐 VaultSwarm</strong><span style="font-size:11.5px;color:#94a3b8;">Cloud Přátel 0 Kč</span></a>
             <a class="vg-app-tile" href="/split"><strong>💸 VaultSplit</strong><span style="font-size:11.5px;color:#94a3b8;">Účty s QR & Záruky</span></a>
             <a class="vg-app-tile" href="/pass"><strong>🔐 VaultPass</strong><span style="font-size:11.5px;color:#94a3b8;">Trezor hesel & Dědictví</span></a>
             <a class="vg-app-tile" href="/continuity"><strong>⚡ Continuity</strong><span style="font-size:11.5px;color:#94a3b8;">Mobil ↔ PC Schránka</span></a>
@@ -474,7 +474,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
   <div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
     <div id="vg-omnibar-box">
-      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, funkce, Arduino, VaultSplit..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
+      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, funkce, VaultSwarm, VaultPass..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
       <div class="vg-omni-results" id="vg-omni-results"></div>
     </div>
   </div>
@@ -489,7 +489,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         id: 'home', icon: '🏠', label: 'Přehled & Produkty',
         tabs: [
           { type: 'view', target: 'dashboard', label: '🚀 Launchpad & Přehled' },
-          { type: 'link', href: '/hardware', label: '🤖 Arduino Uno HW' },
+          { type: 'link', href: '/swarm', label: '🌐 VaultSwarm (Cloud přátel)' },
           { type: 'link', href: '/split', label: '💸 VaultSplit & Záruky' },
           { type: 'link', href: '/pass', label: '🔐 VaultPass (Hesla)' },
           { type: 'link', href: '/continuity', label: '⚡ Continuity (Mobil↔PC)' },
@@ -501,6 +501,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         id: 'files', icon: '📁', label: 'VaultGrid Cloud',
         tabs: [
           { type: 'view', target: 'files', label: 'Správce souborů (VFS)' },
+          { type: 'link', href: '/swarm', label: '🌐 VaultSwarm (P2P Roj)' },
           { type: 'link', href: '/byos', label: '💾 Vlastní Disky (BYOS)' },
           { type: 'view', target: 'trash', label: 'Koš' }
         ]
@@ -769,6 +770,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         query = (q or "").strip().lower()
         items = []
         default_actions = [
+            {"title": "VaultSwarm (Decentralizovaný Cloud Přátel)", "desc": "Šifrované rozdělení souborů na disky přátel za 0 Kč", "icon": "🌐", "category": "Cloud", "action": "url", "url": "/swarm"},
             {"title": "Hardware Hub (Arduino Uno, Servo, RGB & Tlačítko)", "desc": "Ovládání Serva, RGB LEDky a tlačítka z webu i mobilu", "icon": "🤖", "category": "Hardware", "action": "url", "url": "/hardware"},
             {"title": "VaultSplit & Hlídač Záruk (QR vyrovnání)", "desc": "Rozpočítání účtů s přáteli + QR platby + hlídač záruk", "icon": "💸", "category": "Finance", "action": "url", "url": "/split"},
             {"title": "VaultPass (Zero-Knowledge Trezor hesel)", "desc": "Hesla, PINy, generátor a nouzové dědictví", "icon": "🔐", "category": "Bezpečnost", "action": "url", "url": "/pass"},
