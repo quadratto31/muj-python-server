@@ -245,13 +245,13 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
         <div class="vg-v3-nav">
+          <a class="vg-v3-nav-item" href="/hardware">🤖 Arduino HW</a>
           <a class="vg-v3-nav-item" href="/pass">🔐 VaultPass</a>
           <a class="vg-v3-nav-item" href="/split">💸 VaultSplit</a>
           <a class="vg-v3-nav-item" href="/continuity">⚡ Continuity</a>
           <a class="vg-v3-nav-item" href="/sos">🆘 SOS</a>
           <a class="vg-v3-nav-item" href="/gaming">🎮 Gaming</a>
           <a class="vg-v3-nav-item" href="/shop">🏪 E-Shop 2.0</a>
-          <a class="vg-v3-nav-item" href="/cinema">🎬 Cinema</a>
           <a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
         </div>
       </header>
@@ -278,13 +278,13 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           <div class="vg-prod-suite">
             <div class="vg-prod-card hi">
               <div>
-                <span class="pill pill-ok">APPLE ECOSYSTEM ZDARMA</span>
-                <h3 style="margin:8px 0 4px;">⚡ Universal Continuity</h3>
-                <div style="font-size:12.5px; color:#94a3b8;">Sdílená schránka Mobil ↔ PC, WarpBeam na monitor a kapesní ovladač médií.</div>
+                <span class="pill pill-ok">FYZICKÝ HARDWARE NA STOLE</span>
+                <h3 style="margin:8px 0 4px;">🤖 Arduino Uno Hardware Hub</h3>
+                <div style="font-size:12.5px; color:#94a3b8;">Servo pokladna pro E-Shop, RGB maják, fyzický Power spínač a Panic tlačítko.</div>
               </div>
               <div style="display:flex; gap:6px;">
-                <a class="btn btn-sm btn-primary" href="/continuity">Otevřít Continuity</a>
-                <a class="btn btn-sm" href="/sos">🆘 SOS Pomoc</a>
+                <a class="btn btn-sm btn-primary" href="/hardware">Otevřít Hardware Hub</a>
+                <a class="btn btn-sm" href="/continuity">⚡ Continuity</a>
               </div>
             </div>
             <div class="vg-prod-card">
@@ -312,11 +312,11 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           </div>
 
           <div class="vg-app-grid">
+            <a class="vg-app-tile" href="/hardware"><strong>🤖 Arduino Uno</strong><span style="font-size:11.5px;color:#94a3b8;">Servo, RGB & Tlačítko</span></a>
             <a class="vg-app-tile" href="/split"><strong>💸 VaultSplit</strong><span style="font-size:11.5px;color:#94a3b8;">Účty s QR & Záruky</span></a>
             <a class="vg-app-tile" href="/pass"><strong>🔐 VaultPass</strong><span style="font-size:11.5px;color:#94a3b8;">Trezor hesel & Dědictví</span></a>
             <a class="vg-app-tile" href="/continuity"><strong>⚡ Continuity</strong><span style="font-size:11.5px;color:#94a3b8;">Mobil ↔ PC Schránka</span></a>
             <a class="vg-app-tile" href="/sos"><strong>🆘 SOS Pomoc</strong><span style="font-size:11.5px;color:#94a3b8;">Podpora jedním odkazem</span></a>
-            <a class="vg-app-tile" href="/gaming"><strong>🎮 Cloud Gaming</strong><span style="font-size:11.5px;color:#94a3b8;">Hraní z mobilu i Gamepad</span></a>
             <a class="vg-app-tile" href="/cinema"><strong>🎬 Cinema PRO & VR</strong><span style="font-size:11.5px;color:#94a3b8;">Watch Party & 3D Sál</span></a>
           </div>
 
@@ -474,7 +474,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
   <div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
     <div id="vg-omnibar-box">
-      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, funkce, VaultSplit, VaultPass..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
+      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, funkce, Arduino, VaultSplit..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
       <div class="vg-omni-results" id="vg-omni-results"></div>
     </div>
   </div>
@@ -489,12 +489,12 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         id: 'home', icon: '🏠', label: 'Přehled & Produkty',
         tabs: [
           { type: 'view', target: 'dashboard', label: '🚀 Launchpad & Přehled' },
+          { type: 'link', href: '/hardware', label: '🤖 Arduino Uno HW' },
           { type: 'link', href: '/split', label: '💸 VaultSplit & Záruky' },
           { type: 'link', href: '/pass', label: '🔐 VaultPass (Hesla)' },
           { type: 'link', href: '/continuity', label: '⚡ Continuity (Mobil↔PC)' },
           { type: 'link', href: '/sos', label: '🆘 SOS Pomoc' },
-          { type: 'link', href: '/gaming', label: '🎮 Cloud Gaming' },
-          { type: 'link', href: '/growth', label: '🎁 Pozvánky & +GB' }
+          { type: 'link', href: '/gaming', label: '🎮 Cloud Gaming' }
         ]
       },
       {
@@ -508,6 +508,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       {
         id: 'pc', icon: '🖥️', label: 'VaultGrid Core & PC',
         tabs: [
+          { type: 'link', href: '/hardware', label: '🤖 Arduino Uno Hardware' },
           { type: 'link', href: '/gaming', label: '🎮 Cloud Gaming' },
           { type: 'link', href: '/continuity', label: '⚡ Universal Continuity' },
           { type: 'link', href: '/sos', label: '🆘 SOS Vzdálená Pomoc' },
@@ -768,6 +769,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         query = (q or "").strip().lower()
         items = []
         default_actions = [
+            {"title": "Hardware Hub (Arduino Uno, Servo, RGB & Tlačítko)", "desc": "Ovládání Serva, RGB LEDky a tlačítka z webu i mobilu", "icon": "🤖", "category": "Hardware", "action": "url", "url": "/hardware"},
             {"title": "VaultSplit & Hlídač Záruk (QR vyrovnání)", "desc": "Rozpočítání účtů s přáteli + QR platby + hlídač záruk", "icon": "💸", "category": "Finance", "action": "url", "url": "/split"},
             {"title": "VaultPass (Zero-Knowledge Trezor hesel)", "desc": "Hesla, PINy, generátor a nouzové dědictví", "icon": "🔐", "category": "Bezpečnost", "action": "url", "url": "/pass"},
             {"title": "Cloud Gaming (Hraj PC hry z mobilu)", "desc": "Dotykový herní ovladač na displeji i fyzický Gamepad", "icon": "🎮", "category": "Gaming", "action": "url", "url": "/gaming"},
