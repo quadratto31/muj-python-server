@@ -178,7 +178,7 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
   <div class="vg-toast-stack" id="vg-toast-stack"></div>
 
   <script>
-    function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]); }
 
     let BOOT = __BOOTSTRAP_JSON__;
     let ACTIVE_VIEW = 'dashboard';
@@ -289,7 +289,6 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
 
       omniItems = staticActions.filter(a => !q || a.title.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q));
 
-      // Vyhledání ve VFS položkách
       (BOOT.files || []).filter(f => !f.trashed).forEach(f => {
         if (!q || f.name.toLowerCase().includes(q)) {
           omniItems.push({
@@ -337,7 +336,6 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
       it.action();
     }
 
-    // ==================== GLOBÁLNÍ KLÁVESOVÉ ZKRATKY ====================
     let gPrefix = false, gTimer = null;
     document.addEventListener('keydown', (e) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
@@ -369,7 +367,6 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
     __ULTRA_CORE_JS__
     __ULTRA_WORKSPACE_JS__
 
-    // INICIALIZACE APLIKACE PO NAČTENÍ
     function initUltraApp() {
       const u = BOOT.user || {};
       const savedTheme = localStorage.getItem('vg_theme') || u.theme || 'obsidian';
@@ -395,7 +392,21 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
     STATE = ctx["STATE"]
     current_user = ctx["current_user"]
 
-    # Přepíše výchozí routu '/' čistým Ultra rozhraním
+    # Bezpečnostní Monkey-Patch pro build_bootstrap v main.py, aby nikdy nepadnul na chybějící 'label' v api_tokens
+    import main as _m
+    for t in STATE.get("api_tokens", []):
+        if not t.get("label"):
+            t["label"] = t.get("name") or "API Token"
+
+    if hasattr(_m, "build_bootstrap"):
+        _orig_bb = _m.build_bootstrap
+        def _safe_bb(user):
+            for t in STATE.get("api_tokens", []):
+                if not t.get("label"):
+                    t["label"] = t.get("name") or "API Token"
+            return _orig_bb(user)
+        _m.build_bootstrap = _safe_bb
+
     app.router.routes[:] = [
         r for r in app.router.routes
         if not (getattr(r, "path", None) == "/" and "GET" in (getattr(r, "methods", set()) or set()))
@@ -403,7 +414,6 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
 
     @app.get("/", response_class=HTMLResponse)
     def ultra_index_route(request: Request):
-        import main as _m
         try:
             is_master = getattr(_m, "IS_MASTER_NODE", True)
             if not is_master and not STATE.get("config", {}).get("setup_completed", False):
@@ -468,5 +478,35 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
                 f"<pre style='color:#ef4444;background:#050811;padding:30px;font-family:monospace;font-size:13px;'><h1>500 Internal Error v Ultra UI</h1>{html.escape(trace)}</pre>",
                 status_code=500,
             )
+
+    @router.get("/api/unified/omni-search")
+    def omni_search(request: Request, q: str = ""):
+        require_user(request)
+        query = (q or "").strip().lower()
+        items = []
+        default_actions = [
+            {"title": "P2P WebRTC Remote Desktop (30-60 FPS)", "desc": "Přímé PC ↔ Prohlížeč spojení bez bandwidthu přes server", "icon": "⚡", "category": "Remote", "action": "url", "url": "/rtc-pc"},
+            {"title": "Moje PC (WS Fallback & WoL)", "desc": "Disky, PowerShell, Správce úloh a Wake-on-LAN", "icon": "🖥️", "category": "PC", "action": "url", "url": "/my-pc"},
+            {"title": "Core & BYOS (1-Klik Párování & Pooly)", "desc": "Připoj vlastní PC 6místným kódem nebo vlastní HF/S3 úložiště", "icon": "🔗", "category": "Core", "action": "url", "url": "/byos"},
+            {"title": "Edge Tunely & Zero-Trust Mesh VPN", "desc": "Vystav lokální služby přes HTTPS bez veřejné IP", "icon": "🌐", "category": "Síť", "action": "url", "url": "/tunnels"},
+            {"title": "Time Machine (WORM Zálohy)", "desc": "Anti-Ransomware časové snímky Windows složek i Cloudu", "icon": "⏳", "category": "Zálohy", "action": "url", "url": "/timemachine"},
+            {"title": "VaultSwarm (P2P Roj)", "desc": "Šifrované shardy na discích přátel", "icon": "🌐", "category": "Storage", "action": "url", "url": "/swarm"},
+            {"title": "Server Factory (UniFi Fleet Control)", "desc": "Autonomní expedice nových klientských uzlů", "icon": "🏭", "category": "Fleet", "action": "url", "url": "/factory"},
+            {"title": "Self-Healing & Diagnostika", "desc": "Samoopravný strážce a Windows WebDAV opravy", "icon": "🛡️", "category": "System", "action": "url", "url": "/diagnostics"},
+            {"title": "1-Click Docker App Store", "desc": "Nasazení služeb na vlastním uzlu", "icon": "📦", "category": "Apps", "action": "url", "url": "/apps"},
+            {"title": "Stáhnout Windows .EXE Agent", "desc": "Virtuální disk V:\\ a PC Agent", "icon": "💻", "category": "Stažení", "action": "url", "url": "/api/agent/download-exe"},
+        ]
+        for act in default_actions:
+            if not query or query in act["title"].lower() or query in act["desc"].lower():
+                items.append(act)
+        for f in STATE.get("files", []):
+            if f.get("trashed"):
+                continue
+            fname = f.get("name", "")
+            if query and query in fname.lower():
+                items.append({"title": fname, "desc": f"Soubor ({round(f.get('size_bytes',0)/1024,1)} KB)", "icon": "📄", "category": "VFS", "action": "url", "url": f"/api/files/raw/{f['id']}"})
+            if len(items) >= 15:
+                break
+        return {"ok": True, "items": items[:15]}
 
     app.include_router(router)
