@@ -1,370 +1,724 @@
-#!/usr/bin/env python3
-"""
-VaultGrid P2P WebRTC Host (Windows 10/11)
-- Skutečné přímé P2P video (H.264 / VP8, 30–60 FPS) přes aiortc + PyAV + mss
-- Nulový přenos videa přes Render server (pouze 2 KB JSON signalling)
-- 2 oddělené DataChannely: 'move' (rychlá myš) a 'ctrl' (spolehlivé kliky, scroll, klávesy se ScanCode)
-- Automaticky načítá konfiguraci z %LOCALAPPDATA%\\VaultGrid\\config.json
-
-Závislosti:
-    pip install aiortc av mss numpy websockets
-"""
 import os
-import sys
+import re
 import json
+import uuid
+import html
 import time
-import ctypes
-import asyncio
-import argparse
-import fractions
+import inspect
+import traceback
 import urllib.parse
-from typing import Dict, Any, Optional
+from typing import Dict, Any
+from fastapi import APIRouter, Request, Response, HTTPException
+from fastapi.responses import HTMLResponse, PlainTextResponse
 
-import av
-import mss
-import numpy as np
-import websockets
-from aiortc import (
-    RTCPeerConnection,
-    RTCSessionDescription,
-    RTCConfiguration,
-    RTCIceServer,
-    VideoStreamTrack,
-)
-from aiortc.sdp import candidate_from_sdp
-
-CONFIG_PATH = os.path.join(
-    os.environ.get("LOCALAPPDATA", os.path.expanduser("~")),
-    "VaultGrid",
-    "config.json",
-)
-
-if os.name == "nt":
-    try:
-        ctypes.windll.user32.SetProcessDPIAware()
-    except Exception:
-        pass
-
-
-def load_agent_cfg() -> Dict[str, Any]:
-    default = {
-        "server_url": "https://vault-grid.onrender.com",
-        "api_token": "",
-        "pc_name": os.environ.get("COMPUTERNAME", "Windows-PC"),
+WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
+<html lang="cs" data-theme="__THEME__">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <link rel="manifest" href="/manifest.json">
+  <title>__BRAND_MAIN__ — VaultGrid OS Titan 3.0</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #050811; --card: rgba(13, 19, 34, 0.85); --border: rgba(255,255,255,0.1);
+      --text: #f8fafc; --muted: #94a3b8; --accent: #38bdf8; --ok: #10b981; --danger: #ef4444;
     }
-    if os.path.exists(CONFIG_PATH):
-        try:
-            with open(CONFIG_PATH, "r", encoding="utf-8") as f:
-                default.update(json.load(f))
-        except Exception:
-            pass
-    return default
+    * { box-sizing: border-box; }
+    body { font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: #050811; color: #f8fafc; margin: 0; }
+    .mono { font-family: 'JetBrains Mono', monospace; }
+    .app-layout { display: grid; grid-template-columns: 260px 1fr; min-height: 100vh; }
+    @media (max-width: 980px) { .app-layout { grid-template-columns: 1fr; } }
 
+    .view { display: none; animation: vgFadeIn 0.18s ease-out; }
+    .view.active { display: block; }
+    @keyframes vgFadeIn { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
 
-# ==============================================================================
-# NATIVNÍ WINDOWS VSTUP (MYŠ, KOLEČKO, KLÁVESY SE SCANCODE)
-# ==============================================================================
-def _screen_size() -> tuple[int, int]:
-    if os.name != "nt":
-        return 1920, 1080
-    u32 = ctypes.windll.user32
-    return int(u32.GetSystemMetrics(0)), int(u32.GetSystemMetrics(1))
+    .sec-title { font-size: 11px; text-transform: uppercase; letter-spacing: 0.08em; color: #64748b; font-weight: 700; margin-bottom: 8px; }
+    .pill { display: inline-flex; align-items: center; gap: 4px; padding: 3px 9px; border-radius: 99px; font-size: 11px; font-weight: 700; background: rgba(255,255,255,0.08); color: #cbd5e1; border: 1px solid rgba(255,255,255,0.1); }
+    .pill-ok { background: rgba(16,185,129,0.15); color: #34d399; border-color: rgba(16,185,129,0.3); }
+    .pill-accent { background: rgba(56,189,248,0.15); color: #38bdf8; border-color: rgba(56,189,248,0.35); }
 
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 8px 14px; border-radius: 10px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.06); color: #f8fafc; font-size: 13px; font-weight: 600; cursor: pointer; text-decoration: none; transition: 0.15s; font-family: inherit; }
+    .btn:hover { background: rgba(255,255,255,0.12); border-color: rgba(255,255,255,0.22); }
+    .btn-sm { padding: 6px 11px; font-size: 12px; border-radius: 8px; }
+    .btn-primary { background: linear-gradient(135deg, #38bdf8, #0284c7); color: #040711; border: none; font-weight: 700; }
+    .btn-primary:hover { filter: brightness(1.1); }
+    .btn-danger { background: rgba(239,68,68,0.16); color: #fca5a5; border-color: rgba(239,68,68,0.35); }
+    .btn-danger:hover { background: rgba(239,68,68,0.28); }
 
-def _move_mouse_norm(x: float, y: float) -> None:
-    if os.name != "nt":
-        return
-    sw, sh = _screen_size()
-    px = max(0, min(sw - 1, int(float(x) * sw)))
-    py = max(0, min(sh - 1, int(float(y) * sh)))
-    ctypes.windll.user32.SetCursorPos(px, py)
+    .input, select, textarea { width: 100%; padding: 9px 12px; border-radius: 10px; background: rgba(5,8,17,0.85); border: 1px solid rgba(255,255,255,0.14); color: #f8fafc; font-family: inherit; font-size: 13px; outline: none; }
+    .input:focus, select:focus, textarea:focus { border-color: #38bdf8; }
 
+    .meter { width: 100%; height: 6px; border-radius: 99px; background: rgba(255,255,255,0.08); overflow: hidden; margin: 8px 0; }
+    .meter-bar { height: 100%; border-radius: 99px; background: linear-gradient(90deg, #38bdf8, #818cf8); transition: width 0.3s ease; }
 
-def _mouse_button(x: float, y: float, btn: int, down: bool) -> None:
-    if os.name != "nt":
-        return
-    _move_mouse_norm(x, y)
-    u32 = ctypes.windll.user32
-    if btn == 2:  # Right
-        flag = 0x0008 if down else 0x0010
-    elif btn == 1:  # Middle
-        flag = 0x0020 if down else 0x0040
-    else:  # Left
-        flag = 0x0002 if down else 0x0004
-    u32.mouse_event(flag, 0, 0, 0, 0)
+    .kpi-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .kpi-card { background: rgba(13, 19, 34, 0.85); border: 1px solid rgba(255,255,255,0.1); border-radius: 16px; padding: 18px; backdrop-filter: blur(12px); }
+    .kpi-val { font-size: 26px; font-weight: 800; margin: 6px 0 4px; color: #f8fafc; }
+    .dash-split { display: grid; grid-template-columns: 1.2fr 1fr; gap: 16px; }
+    @media (max-width: 980px) { .dash-split { grid-template-columns: 1fr; } }
 
+    table { width: 100%; border-collapse: collapse; font-size: 13px; }
+    th { text-align: left; padding: 10px 8px; color: #94a3b8; font-weight: 600; font-size: 11.5px; text-transform: uppercase; border-bottom: 1px solid rgba(255,255,255,0.1); }
+    td { padding: 10px 8px; border-bottom: 1px solid rgba(255,255,255,0.06); vertical-align: middle; }
+    tr:last-child td { border-bottom: none; }
 
-def _mouse_wheel(dy: int) -> None:
-    if os.name != "nt":
-        return
-    # Web deltaY > 0 je scroll dolů -> Windows wheel delta je záporná
-    delta = -120 if dy > 0 else 120
-    ctypes.windll.user32.mouse_event(0x0800, 0, 0, delta, 0)
+    .fm-split { display: grid; grid-template-columns: 1fr 290px; gap: 16px; margin-top: 14px; }
+    @media (max-width: 1024px) { .fm-split { grid-template-columns: 1fr; } }
+    .vfs-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 12px; }
+    .inspector-box { background: rgba(13, 19, 34, 0.85); border: 1px solid rgba(255,255,255,0.1); border-radius: 14px; padding: 16px; min-height: 220px; }
+    .drop-area { border: 2px dashed rgba(56,189,248,0.3); border-radius: 14px; padding: 16px; text-align: center; color: #94a3b8; font-size: 13px; background: rgba(56,189,248,0.03); }
+    .batch-bar { display: none; justify-content: space-between; align-items: center; padding: 10px 14px; border-radius: 12px; background: rgba(56,189,248,0.12); border: 1px solid rgba(56,189,248,0.35); margin-top: 12px; }
+    .tab-bar { display: flex; gap: 6px; margin: 12px 0; flex-wrap: wrap; }
+    .studio-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; height: 62vh; }
+    .editor-box { height: 100%; font-family: 'JetBrains Mono', monospace; resize: none; }
+    .preview-wrap, .preview-box { width: 100%; height: 100%; border: 1px solid rgba(255,255,255,0.1); border-radius: 12px; background: #fff; }
+    .terminal-box { background: #02040a; border: 1px solid rgba(255,255,255,0.12); border-radius: 14px; padding: 16px; font-family: 'JetBrains Mono', monospace; font-size: 12.5px; color: #34d399; height: 420px; overflow-y: auto; white-space: pre-wrap; }
+    .modal-bg { position: fixed; inset: 0; background: rgba(2,6,17,0.78); backdrop-filter: blur(8px); display: none; align-items: center; justify-content: center; z-index: 9999; }
+    .modal-card { width: 92%; max-width: 480px; background: #0e1628; border: 1px solid rgba(255,255,255,0.14); border-radius: 18px; padding: 22px; box-shadow: 0 24px 60px rgba(0,0,0,0.65); }
+    .ctx-menu { position: fixed; display: none; background: #0e1628; border: 1px solid rgba(255,255,255,0.14); border-radius: 12px; padding: 6px; min-width: 180px; z-index: 9998; box-shadow: 0 12px 30px rgba(0,0,0,0.6); }
+    .toast-stack { position: fixed; bottom: 20px; right: 20px; display: flex; flex-direction: column; gap: 8px; z-index: 10001; }
 
+    __CSS__
 
-def _js_code_to_vk(code: str, key: str) -> Optional[int]:
-    if len(code) == 4 and code.startswith("Key"):
-        return ord(code[3].upper())
-    if len(code) == 6 and code.startswith("Digit"):
-        return ord(code[5])
-    if code.startswith("F") and code[1:].isdigit():
-        num = int(code[1:])
-        if 1 <= num <= 12:
-            return 0x70 + (num - 1)
-    vk_map = {
-        "Space": 0x20, "Enter": 0x0D, "NumpadEnter": 0x0D, "Backspace": 0x08,
-        "Tab": 0x09, "Escape": 0x1B, "Delete": 0x2E, "Insert": 0x2D,
-        "Home": 0x24, "End": 0x23, "PageUp": 0x21, "PageDown": 0x22,
-        "ArrowLeft": 0x25, "ArrowUp": 0x26, "ArrowRight": 0x27, "ArrowDown": 0x28,
-        "ShiftLeft": 0xA0, "ShiftRight": 0xA1,
-        "ControlLeft": 0xA2, "ControlRight": 0xA3,
-        "AltLeft": 0xA4, "AltRight": 0xA5,
-        "MetaLeft": 0x5B, "MetaRight": 0x5C, "CapsLock": 0x14,
-        "Minus": 0xBD, "Equal": 0xBB, "Comma": 0xBC, "Period": 0xBE,
-        "Slash": 0xBF, "Semicolon": 0xBA, "Quote": 0xDE,
-        "BracketLeft": 0xDB, "BracketRight": 0xDD, "Backslash": 0xDC, "Backquote": 0xC0,
+    .sidebar {
+      background: linear-gradient(180deg, #0b1120 0%, #050811 100%);
+      border-right: 1px solid rgba(255,255,255,0.08); padding: 18px 14px;
+      display: flex; flex-direction: column; justify-content: space-between;
+      position: sticky; top: 0; height: 100vh; overflow-y: auto;
     }
-    if code in vk_map:
-        return vk_map[code]
-    if len(key) == 1 and key.isascii():
-        return ord(key.upper())
-    return None
+    .vg-hub-btn {
+      display: flex; align-items: center; gap: 11px; padding: 11px 14px; border-radius: 12px;
+      color: #94a3b8; font-size: 13.5px; font-weight: 600; cursor: pointer;
+      margin-bottom: 5px; border: 1px solid transparent; transition: 0.15s;
+    }
+    .vg-hub-btn:hover { background: rgba(255,255,255,0.06); color: #fff; }
+    .vg-hub-btn.active {
+      background: linear-gradient(90deg, rgba(56,189,248,0.18), rgba(99,102,241,0.08));
+      color: #fff; border-color: rgba(56,189,248,0.45); box-shadow: inset 3px 0 0 #38bdf8;
+    }
+
+    .topbar {
+      background: rgba(10, 16, 32, 0.94); backdrop-filter: blur(22px);
+      border-bottom: 1px solid rgba(255,255,255,0.08); padding: 10px 22px;
+      display: flex; align-items: center; justify-content: space-between;
+      gap: 12px; flex-wrap: wrap; position: sticky; top: 0; z-index: 50;
+    }
+    .vg-v3-omnibar-btn {
+      display: flex; align-items: center; gap: 10px; padding: 8px 16px; border-radius: 12px;
+      background: rgba(255,255,255,0.06); border: 1px solid rgba(255,255,255,0.14);
+      color: #94a3b8; font-size: 13px; cursor: pointer; min-width: 280px; transition: 0.15s;
+    }
+    .vg-v3-omnibar-btn:hover { background: rgba(255,255,255,0.11); border-color: #38bdf8; color: #fff; }
+    .vg-v3-kbd { padding: 2px 7px; border-radius: 6px; background: rgba(0,0,0,0.45); font-size: 11px; font-weight: 700; color: #cbd5e1; border: 1px solid rgba(255,255,255,0.14); }
+
+    .vg-v3-nav { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .vg-v3-nav-item {
+      display: inline-flex; align-items: center; gap: 6px; padding: 7px 12px; border-radius: 10px;
+      color: #94a3b8; text-decoration: none; font-size: 12.5px; font-weight: 600; cursor: pointer;
+      border: 1px solid rgba(255,255,255,0.08); background: rgba(255,255,255,0.04); transition: 0.14s; white-space: nowrap;
+    }
+    .vg-v3-nav-item:hover { background: rgba(56,189,248,0.16); border-color: rgba(56,189,248,0.4); color: #fff; }
+
+    .vg-subtabs {
+      display: flex; gap: 6px; flex-wrap: wrap; align-items: center;
+      padding: 8px; margin-bottom: 18px; border-radius: 14px;
+      background: rgba(16, 24, 44, 0.76); border: 1px solid rgba(255,255,255,0.1);
+    }
+    .vg-subtab {
+      padding: 7px 13px; border-radius: 9px; font-size: 12.5px; font-weight: 600;
+      color: #94a3b8; cursor: pointer; text-decoration: none; border: 1px solid transparent;
+      transition: 0.14s; display: inline-flex; align-items: center; gap: 6px;
+    }
+    .vg-subtab:hover { background: rgba(255,255,255,0.06); color: #fff; }
+    .vg-subtab.active { background: rgba(56,189,248,0.16); color: #38bdf8; border-color: rgba(56,189,248,0.4); }
+
+    .vg-prod-suite { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 14px; margin-bottom: 18px; }
+    .vg-prod-card {
+      padding: 18px; border-radius: 16px; border: 1px solid rgba(255,255,255,0.1);
+      background: linear-gradient(145deg, rgba(17,25,40,0.95), rgba(10,15,28,0.95));
+      display: flex; flex-direction: column; justify-content: space-between; gap: 10px;
+    }
+    .vg-prod-card.hi { border-color: rgba(56,189,248,0.45); background: linear-gradient(145deg, rgba(56,189,248,0.12), rgba(17,25,40,0.95)); }
+    .vg-app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px; margin-bottom: 20px; }
+    .vg-app-tile {
+      padding: 13px; border-radius: 14px; border: 1px solid rgba(255,255,255,0.1); background: rgba(16, 24, 44, 0.76);
+      cursor: pointer; text-decoration: none; color: #f8fafc; transition: 0.14s; display: flex; flex-direction: column; gap: 4px;
+    }
+    .vg-app-tile:hover { border-color: #38bdf8; transform: translateY(-2px); background: rgba(56,189,248,0.08); }
+
+    #vg-omnibar-overlay {
+      position: fixed; inset: 0; background: rgba(2, 6, 17, 0.78); backdrop-filter: blur(12px);
+      display: none; align-items: flex-start; justify-content: center; padding-top: 10vh; z-index: 10000;
+    }
+    #vg-omnibar-box {
+      width: 94%; max-width: 680px; background: #0e1628; border: 1px solid rgba(56,189,248,0.45);
+      border-radius: 20px; box-shadow: 0 28px 70px rgba(0,0,0,0.75); overflow: hidden; display: flex; flex-direction: column;
+    }
+    .vg-omni-input {
+      width: 100%; padding: 16px 20px; background: transparent; border: none; outline: none;
+      color: #f8fafc; font-size: 16px; font-family: inherit; border-bottom: 1px solid rgba(255,255,255,0.1);
+    }
+    .vg-omni-results { max-height: 400px; overflow-y: auto; padding: 10px; }
+    .vg-omni-item {
+      display: flex; align-items: center; justify-content: space-between; padding: 10px 14px;
+      border-radius: 10px; cursor: pointer; color: #e2e8f0; font-size: 13.5px; transition: 0.12s;
+    }
+    .vg-omni-item:hover, .vg-omni-item.sel { background: rgba(56,189,248,0.18); color: #fff; }
+    .vg-omni-sub { font-size: 11.5px; color: #94a3b8; }
+  </style>
+</head>
+<body onclick="closeCtxMenu()">
+  <div style="display:none;" id="vg-legacy-compat">
+    <img id="ui-brand-logo" alt="" style="display:none;">
+    <div id="nav-fleet"></div>
+    <div id="svc-cold"></div>
+    <div id="svc-fleet"></div>
+    <div id="svc-ai-prov"></div>
+    <div id="ai-idx-cnt">0</div>
+    <div id="dash-pools">0 GB</div>
+    <div id="dash-raid-sub"></div>
+    <div id="trash-badge">0</div>
+    <div id="ui-user-pill">Admin</div>
+    <input id="webdav-url-box" value="">
+    <input id="set-inst" value="">
+    <input id="set-logo" value="">
+    __AUTO_LEGACY_IDS__
+  </div>
+
+  <div class="app-layout">
+    <aside class="sidebar">
+      <div>
+        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px; padding-bottom:12px; border-bottom:1px solid rgba(255,255,255,0.08);">
+          <div>
+            <div id="ui-brand" style="font-weight:800; font-size:16px;">__BRAND_MAIN__</div>
+            <div id="ui-sub" style="font-size:11px; color:#94a3b8;">__BRAND_SUB__</div>
+          </div>
+          <span class="pill pill-accent mono" id="ui-node">__NODE_ID__</span>
+        </div>
+
+        <div id="vg-hub-nav">
+          <div class="vg-hub-btn active" id="hub-btn-home" onclick="selectV3Hub('home')">
+            <span style="font-size:17px;">⚡</span><span>Platforma</span>
+          </div>
+          <div class="vg-hub-btn" id="hub-btn-files" onclick="selectV3Hub('files')">
+            <span style="font-size:17px;">📁</span><span>Cloud & Storage</span>
+          </div>
+          <div class="vg-hub-btn" id="hub-btn-pc" onclick="selectV3Hub('pc')">
+            <span style="font-size:17px;">🖥️</span><span>Remote & Tunely</span>
+          </div>
+          <div class="vg-hub-btn" id="hub-btn-sys" onclick="selectV3Hub('sys')">
+            <span style="font-size:17px;">🛡️</span><span>Systém & Flotila</span>
+          </div>
+        </div>
+
+        <div class="sec-title" style="margin-top:20px;">Strom adresářů</div>
+        <div id="folder-tree" style="max-height:140px; overflow-y:auto;"></div>
+      </div>
+
+      <div style="margin-top:14px;">
+        <div style="padding:12px; border-radius:12px; background:rgba(255,255,255,0.035); border:1px solid rgba(255,255,255,0.1); margin-bottom:10px;">
+          <div style="display:flex; justify-content:space-between; font-size:11.5px;">
+            <span style="color:#94a3b8;">Kapacita</span>
+            <strong id="ui-quota">0 MB</strong>
+          </div>
+          <div class="meter"><div class="meter-bar" id="ui-meter" style="width:4%;"></div></div>
+          <div style="display:flex; justify-content:space-between; font-size:10.5px; color:#94a3b8;">
+            <span>DB: <strong id="ui-sb-status" style="color:#10b981;">ONLINE</strong></span>
+            <span>Tarif: <strong id="ui-plan">ENTERPRISE</strong></span>
+          </div>
+        </div>
+        <button class="btn" style="width:100%;" onclick="logout()">Odhlásit se</button>
+      </div>
+    </aside>
+
+    <div class="main-col">
+      <header class="topbar">
+        <div style="display:flex; align-items:center; gap:12px; flex-wrap:wrap;">
+          <div class="vg-v3-omnibar-btn" onclick="openOmnibar()">
+            <span>🔍 Omnibar — Hledat & Spustit...</span>
+            <span class="vg-v3-kbd" style="margin-left:auto;">Ctrl+K</span>
+          </div>
+        </div>
+        <div class="vg-v3-nav">
+          <a class="vg-v3-nav-item" href="/rtc-pc" style="color:#38bdf8; border-color:rgba(56,189,248,0.45);">⚡ P2P WebRTC</a>
+          <a class="vg-v3-nav-item" href="/my-pc">🖥️ Moje PC</a>
+          <a class="vg-v3-nav-item" href="/tunnels">🌐 Tunely</a>
+          <a class="vg-v3-nav-item" href="/timemachine">⏳ Zálohy</a>
+          <a class="vg-v3-nav-item" href="/byos">🔗 Core & BYOS</a>
+          <a class="vg-v3-nav-item" href="/security" style="color:#34d399;">🛡️ A+</a>
+          <a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
+        </div>
+      </header>
+
+      <main class="panel workspace" style="padding:22px;">
+        <div id="vg-v3-subtabs" class="vg-subtabs"></div>
+
+        <!-- 0. ČISTÝ INFRASTRUKTURNÍ DASHBOARD -->
+        <section class="view active" id="v-dashboard">
+          <div class="vg-prod-suite">
+            <div class="vg-prod-card hi">
+              <div>
+                <span class="pill pill-ok">P2P • 30–60 FPS • 0 SERVER BANDWIDTH</span>
+                <h3 style="margin:8px 0 4px;">⚡ VaultGrid RTC Desktop</h3>
+                <div style="font-size:12.5px; color:#94a3b8;">Přímé WebRTC spojení (H.264/VP8 + 2 DataChannely pro myš a klávesnici se ScanCode).</div>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <a class="btn btn-sm btn-primary" href="/rtc-pc">Připojit přes WebRTC</a>
+                <a class="btn btn-sm" href="/my-pc">WS Fallback</a>
+              </div>
+            </div>
+            <div class="vg-prod-card">
+              <div>
+                <span class="pill pill-accent">CORE & STORAGE ENGINE</span>
+                <h3 style="margin:8px 0 4px;">☁️ VFS, BYOS & Time Machine</h3>
+                <div style="font-size:12.5px; color:#94a3b8;">Sjednocené úložiště, připojení vlastních disků, 1-klik párování PC a WORM zálohy.</div>
+              </div>
+              <div style="display:flex; gap:6px; flex-wrap:wrap;">
+                <button class="btn btn-sm btn-primary" onclick="goView('files')">Otevřít VFS</button>
+                <a class="btn btn-sm" href="/byos">Core & BYOS</a>
+                <a class="btn btn-sm" href="/timemachine">WORM Zálohy</a>
+              </div>
+            </div>
+            <div class="vg-prod-card">
+              <div>
+                <span class="pill">ZERO-TRUST SÍŤ & TUNELY</span>
+                <h3 style="margin:8px 0 4px;">🌐 Edge Tunely & App Store</h3>
+                <div style="font-size:12.5px; color:#94a3b8;">Reverzní HTTPS tunely bez veřejné IP, RDP Mesh VPN a 1-klik Docker aplikace.</div>
+              </div>
+              <div style="display:flex; gap:6px;">
+                <a class="btn btn-sm btn-primary" href="/tunnels">Edge Tunely</a>
+                <a class="btn btn-sm" href="/apps">Docker Store</a>
+              </div>
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card"><div style="font-size:11.5px; color:#94a3b8;">Využité úložiště</div><div class="kpi-val" id="dash-storage">0 MB</div><div style="font-size:11.5px; color:#38bdf8;" id="dash-quota-sub">Kvóta tarifu</div></div>
+            <div class="kpi-card"><div style="font-size:11.5px; color:#94a3b8;">Uživatelé v Supabase</div><div class="kpi-val" id="dash-users">0</div><div style="font-size:11.5px; color:#10b981;" id="dash-sb-sub">Databáze připojena</div></div>
+            <div class="kpi-card"><div style="font-size:11.5px; color:#94a3b8;">Položky ve VFS</div><div class="kpi-val" id="dash-files">0</div><div style="font-size:11.5px; color:#94a3b8;">Složky a soubory</div></div>
+            <div class="kpi-card"><div style="font-size:11.5px; color:#94a3b8;">Uzel & Jádro OTA</div><div class="kpi-val mono" style="font-size:18px;" id="dash-node">master</div><div style="font-size:11.5px; color:#38bdf8;" id="dash-ota">v31.0.0-titan</div></div>
+          </div>
+
+          <div class="dash-split">
+            <div class="kpi-card">
+              <h3 style="margin:0 0 10px; font-size:15px;">Systémové služby (Core Daemons)</h3>
+              <table>
+                <thead><tr><th>Služba</th><th>Endpoint</th><th>Stav</th></tr></thead>
+                <tbody>
+                  <tr><td><strong>WebRTC Signalling</strong></td><td class="mono">/ws/webrtc</td><td><span class="pill pill-ok">P2P READY</span></td></tr>
+                  <tr><td><strong>Supabase Auth & DB</strong></td><td class="mono">users / vfs_items</td><td><span class="pill pill-ok" id="svc-sb">BĚŽÍ</span></td></tr>
+                  <tr><td><strong>Hugging Face Storage</strong></td><td class="mono" id="svc-hf-repo">dataset</td><td><span class="pill pill-ok" id="svc-hf">PŘIPOJENO</span></td></tr>
+                  <tr><td><strong>WebDAV Server (Win11)</strong></td><td class="mono">/webdav/</td><td><span class="pill pill-ok">AKTIVNÍ</span></td></tr>
+                  <tr><td><strong>UniFi Fleet Control</strong></td><td class="mono">/api/fleet/heartbeat</td><td><span class="pill pill-accent">MASTER NOC</span></td></tr>
+                </tbody>
+              </table>
+            </div>
+            <div class="kpi-card">
+              <h3 style="margin:0 0 10px; font-size:15px;">Poslední události & Audit Log</h3>
+              <div id="dash-audit" style="max-height:260px; overflow-y:auto; font-size:12px; color:#94a3b8;"></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- 1. VFS SPRÁVCE SOUBORŮ -->
+        <section class="view" id="v-files">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <div>
+              <h2 style="margin:0; font-size:20px;">Správce souborů (VaultGrid VFS)</h2>
+              <div id="vfs-crumb" style="font-size:12px; color:#94a3b8; margin-top:3px;">/ (Kořenový adresář)</div>
+            </div>
+            <div style="display:flex; gap:7px; flex-wrap:wrap;">
+              <button class="btn" id="btn-vfs-up" onclick="vfsGoUp()" style="display:none;">O úroveň výš</button>
+              <button class="btn" onclick="toggleViewMode()" id="btn-view-mode">Pohled: Mřížka</button>
+              <button class="btn" onclick="openNewFolderModal()">+ Nová složka</button>
+              <button class="btn" onclick="openNewFileModal()">+ Nový soubor</button>
+              <label class="btn btn-primary" style="cursor:pointer;">
+                Nahrát soubory
+                <input type="file" multiple style="display:none;" onchange="uploadFiles(this.files)">
+              </label>
+            </div>
+          </div>
+          <div class="batch-bar" id="batch-bar">
+            <span style="font-size:12.5px;"><strong id="batch-count">0</strong> vybraných položek</span>
+            <div style="display:flex; gap:7px; flex-wrap:wrap;">
+              <button class="btn" onclick="batchSetAcl('public')">Public</button>
+              <button class="btn" onclick="batchSetAcl('private')">Private</button>
+              <button class="btn" onclick="openBatchMoveModal()">Přesunout</button>
+              <button class="btn btn-danger" onclick="batchTrash()">Do koše</button>
+              <button class="btn" onclick="clearSelection()">Zrušit</button>
+            </div>
+          </div>
+          <div class="drop-area" id="drop-area" style="margin-top:12px;">Přetáhněte sem soubory nebo klikněte pravým tlačítkem pro kontextové menu</div>
+          <div class="fm-split">
+            <div id="vfs-container"></div>
+            <div class="inspector-box" id="vfs-inspector"><div style="font-size:12px; color:#94a3b8;">Klikněte na soubor pro detaily.</div></div>
+          </div>
+        </section>
+
+        <!-- 2. KOŠ -->
+        <section class="view" id="v-trash">
+          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:14px;">
+            <h2>Koš obnovení</h2><button class="btn btn-danger" onclick="emptyTrash()">Vysypat koš</button>
+          </div>
+          <div class="vfs-grid" id="trash-grid"></div>
+        </section>
+
+        <!-- 3. STUDIO -->
+        <section class="view" id="v-studio">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
+            <h2>Code & Live Web Studio</h2>
+            <div style="display:flex; gap:7px; align-items:center;">
+              <select id="studio-sel" style="width:185px;" onchange="openStudioTab(this.value)"></select>
+              <button class="btn btn-primary" onclick="saveStudio()">Uložit & Publikovat</button>
+              <a class="btn" id="studio-url" href="#" target="_blank">Živý web</a>
+            </div>
+          </div>
+          <div class="tab-bar" id="studio-tabs"></div>
+          <div class="studio-grid">
+            <textarea class="input editor-box" id="studio-code" oninput="onStudioEdit()"></textarea>
+            <div class="preview-wrap"><iframe class="preview-box" id="studio-frame"></iframe></div>
+          </div>
+        </section>
+
+        <!-- 4. ROOT KONZOLE -->
+        <section class="view" id="v-terminal">
+          <h2>Root Command Konzole</h2>
+          <div class="terminal-box" id="cli-out">VaultGrid OS Titan Root Shell\nNapište 'help' pro seznam příkazů.\n\n</div>
+          <div style="display:flex; gap:8px; margin-top:10px;">
+            <input class="input mono" id="cli-in" placeholder="root@vaultgrid:~# ls" onkeydown="cliKey(event)">
+            <button class="btn btn-primary" onclick="runCli()">Spustit</button>
+          </div>
+        </section>
+
+        <!-- 5. UŽIVATELÉ -->
+        <section class="view" id="v-users">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <h2>Správa uživatelů a rolí (Supabase)</h2>
+            <button class="btn btn-primary" onclick="openAddUserModal()">+ Nový uživatel v Supabase</button>
+          </div>
+          <div style="overflow-x:auto;">
+            <table><thead><tr><th>Uživatel</th><th>E-mail</th><th>Role</th><th>Zdroj</th><th>Změna role</th></tr></thead><tbody id="users-tbody"></tbody></table>
+          </div>
+        </section>
+
+        <!-- 6. TARIFY -->
+        <section class="view" id="v-plans">
+          <h2 style="margin:0 0 14px;">Předplatné, kvóty a aktivní moduly (Beta 0 Kč)</h2>
+          <div class="kpi-grid" id="plans-grid"></div>
+        </section>
+
+        <!-- 7. UNIFI FLEET CONTROL -->
+        <section class="view" id="v-fleet">
+          <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
+            <h2>UniFi Fleet Control — Centrální správa flotily</h2>
+            <div style="display:flex; gap:8px;">
+              <button class="btn" onclick="openOtaModal()">Vydat OTA aktualizaci</button>
+              <button class="btn btn-primary" onclick="openProvisionModal()">+ Nasadit nový server</button>
+            </div>
+          </div>
+          <div class="kpi-grid" id="fleet-grid" style="margin-top:14px;"></div>
+        </section>
+
+        <!-- 8. NASTAVENÍ -->
+        <section class="view" id="v-settings">
+          <h2>Nastavení účtu & OTA</h2>
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <h3>Osobní předvolby</h3>
+              <div style="margin-bottom:10px;"><label style="font-size:12px; color:#94a3b8;">Zobrazované jméno</label><input class="input" id="set-name"></div>
+              <div style="margin-bottom:14px;"><label style="font-size:12px; color:#94a3b8;">4místný PIN trezoru</label><input class="input" id="set-pin" maxlength="4"></div>
+              <button class="btn btn-primary" onclick="saveProfile()">Uložit nastavení</button>
+            </div>
+            <div class="kpi-card">
+              <h3>OTA Jádro</h3>
+              <p style="font-size:13px; color:#94a3b8;">Verze: <strong id="ota-ver-lbl" class="mono">31.0.0-titan</strong></p>
+              <button class="btn btn-primary" onclick="syncOta()">Zkontrolovat OTA</button>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div class="modal-bg" id="modal-bg" onclick="if(event.target===this) closeModal()"><div class="panel modal-card" id="modal-body"></div></div>
+  <div class="ctx-menu" id="ctx-menu"></div>
+  <div class="toast-stack" id="toast-stack"></div>
+
+  <div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
+    <div id="vg-omnibar-box">
+      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, funkce, WebRTC, Tunely..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
+      <div class="vg-omni-results" id="vg-omni-results"></div>
+    </div>
+  </div>
+
+  <script>
+    __MAIN_JS__
+
+    function _esc(s) { return String(s ?? '').replace(/[&<>"']/g, function(c) { return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]; }); }
+
+    var HUBS = [
+      {
+        id: 'home', icon: '⚡', label: 'Platforma',
+        tabs: [
+          { type: 'view', target: 'dashboard', label: 'Přehled' },
+          { type: 'link', href: '/rtc-pc', label: '⚡ P2P WebRTC Desktop' },
+          { type: 'view', target: 'studio', label: 'Code Studio' },
+          { type: 'link', href: '/desktop', label: 'OS Desktop' }
+        ]
+      },
+      {
+        id: 'files', icon: '📁', label: 'Cloud & Storage',
+        tabs: [
+          { type: 'view', target: 'files', label: 'Správce VFS' },
+          { type: 'link', href: '/byos', label: 'BYOS & Pooly' },
+          { type: 'link', href: '/timemachine', label: 'WORM Time Machine' },
+          { type: 'link', href: '/swarm', label: 'VaultSwarm P2P' },
+          { type: 'view', target: 'trash', label: 'Koš' }
+        ]
+      },
+      {
+        id: 'pc', icon: '🖥️', label: 'Remote & Tunely',
+        tabs: [
+          { type: 'link', href: '/rtc-pc', label: '⚡ P2P WebRTC (60 FPS)' },
+          { type: 'link', href: '/my-pc', label: 'Moje PC (WS Fallback)' },
+          { type: 'link', href: '/tunnels', label: 'Edge Tunely & VPN' },
+          { type: 'link', href: '/apps', label: 'Docker Store' },
+          { type: 'link', href: '/sos', label: 'SOS Pomoc' }
+        ]
+      },
+      {
+        id: 'sys', icon: '🛡️', label: 'Systém & Flotila',
+        tabs: [
+          { type: 'view', target: 'fleet', label: 'UniFi Fleet Control' },
+          { type: 'link', href: '/security', label: 'Security Shield A+' },
+          { type: 'view', target: 'users', label: 'Uživatelé & Role' },
+          { type: 'view', target: 'terminal', label: 'Root Konzole' },
+          { type: 'view', target: 'plans', label: 'Tarify' },
+          { type: 'view', target: 'settings', label: 'Nastavení' }
+        ]
+      }
+    ];
+
+    function renderV3Subtabs(hubId, activeView) {
+      var subBar = document.getElementById('vg-v3-subtabs');
+      if (!subBar) return;
+      var hub = HUBS.find(function(h) { return h.id === hubId; }) || HUBS[0];
+      subBar.innerHTML = hub.tabs.map(function(t) {
+        if (t.type === 'link') return '<a class="vg-subtab" href="' + t.href + '">' + t.label + ' ↗</a>';
+        return '<div class="vg-subtab ' + (t.target === activeView ? 'active' : '') + '" onclick="goView(\'' + t.target + '\')">' + t.label + '</div>';
+      }).join('');
+    }
+
+    window.selectV3Hub = function(hubId) {
+      var hub = HUBS.find(function(h) { return h.id === hubId; }) || HUBS[0];
+      var firstView = hub.tabs.find(function(t) { return t.type === 'view'; });
+      if (firstView) window.goView(firstView.target);
+      else renderV3Subtabs(hubId, '');
+    };
+
+    var origGoView = window.goView;
+    window.goView = function(v) {
+      if (typeof origGoView === 'function') origGoView(v);
+      var ownerHub = HUBS.find(function(h) { return h.tabs.some(function(t) { return t.type === 'view' && t.target === v; }); }) || HUBS[0];
+      document.querySelectorAll('.vg-hub-btn').forEach(function(b) { b.classList.toggle('active', b.id === 'hub-btn-' + ownerHub.id); });
+      renderV3Subtabs(ownerHub.id, v);
+    };
+
+    var overlay = document.getElementById('vg-omnibar-overlay');
+    var input = document.getElementById('vg-omni-input');
+    var results = document.getElementById('vg-omni-results');
+    var omniItems = [], omniSelIdx = 0;
+
+    window.openOmnibar = function() { overlay.style.display = 'flex'; input.value = ''; onOmniInput(''); input.focus(); };
+    window.closeOmnibar = function() { overlay.style.display = 'none'; };
+
+    document.addEventListener('keydown', function(e) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        if (overlay.style.display === 'flex') closeOmnibar(); else openOmnibar();
+      } else if (e.key === 'Escape' && overlay.style.display === 'flex') { closeOmnibar(); }
+    });
+
+    window.onOmniInput = async function(q) {
+      try {
+        var r = await fetch('/api/unified/omni-search?q=' + encodeURIComponent((q || '').trim()));
+        var d = await r.json();
+        omniItems = d.items || [];
+        omniSelIdx = 0; renderOmniResults();
+      } catch (err) {}
+    };
+
+    function renderOmniResults() {
+      if (!omniItems.length) { results.innerHTML = '<div style="padding:16px; text-align:center; color:#94a3b8;">Nic nenalezeno.</div>'; return; }
+      results.innerHTML = omniItems.map(function(it, idx) {
+        return '<div class="vg-omni-item ' + (idx===omniSelIdx?'sel':'') + '" onclick="runOmniAction(' + idx + ')">' +
+          '<div><span style="font-weight:600;">' + (it.icon || '⚡') + ' ' + _esc(it.title) + '</span><div class="vg-omni-sub">' + _esc(it.desc || '') + '</div></div>' +
+          '<span class="vg-v3-kbd">' + _esc(it.category || 'Akce') + '</span></div>';
+      }).join('');
+    }
+
+    window.onOmniKey = function(e) {
+      if (e.key === 'ArrowDown') { e.preventDefault(); omniSelIdx = (omniSelIdx + 1) % Math.max(1, omniItems.length); renderOmniResults(); }
+      else if (e.key === 'ArrowUp') { e.preventDefault(); omniSelIdx = (omniSelIdx - 1 + omniItems.length) % Math.max(1, omniItems.length); renderOmniResults(); }
+      else if (e.key === 'Enter' && omniItems[omniSelIdx]) { e.preventDefault(); runOmniAction(omniSelIdx); }
+    };
+
+    window.runOmniAction = function(idx) {
+      var it = omniItems[idx]; if (!it) return;
+      closeOmnibar();
+      if (it.action === 'url') window.location.href = it.url;
+      else if (it.action === 'view') goView(it.view);
+    };
+
+    renderV3Subtabs('home', 'dashboard');
+  </script>
+</body>
+</html>
+"""
+
+CORE_INSTALL_SH = r"""#!/usr/bin/env bash
+set -euo pipefail
+echo "⚡ Instalace VaultGrid Core Node..."
+MASTER_URL="__MASTER_URL__"
+NODE_ID="__NODE_ID__"
+TOKEN="__TOKEN__"
+sudo apt-get update -y && sudo apt-get install -y curl python3 python3-pip docker.io
+sudo mkdir -p /etc/vaultgrid /var/lib/vaultgrid/sync
+sudo tee /etc/vaultgrid/core.json > /dev/null <<EOF
+{"server_url":"${MASTER_URL}","node_id":"${NODE_ID}","api_token":"${TOKEN}","sync_dir":"/var/lib/vaultgrid/sync"}
+EOF
+echo "✅ VaultGrid Core připraven pro uzel ${NODE_ID}."
+"""
 
 
-def _send_vk(vk: int, down: bool) -> None:
-    if os.name != "nt":
-        return
-    u32 = ctypes.windll.user32
-    scan = u32.MapVirtualKeyW(vk, 0)
-    flags = 0 if down else 0x0002
-    u32.keybd_event(vk, scan, flags, 0)
+def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
+    router = APIRouter()
+    STATE = ctx["STATE"]
+    PUBLIC_URL = ctx.get("PUBLIC_URL") or "https://vault-grid.onrender.com"
+    require_user = ctx["require_user"]
+    current_user = ctx["current_user"]
+    save_state = ctx["save_state"]
+    add_audit = ctx["add_audit"]
 
-
-def _send_combo(combo: str) -> None:
-    c = combo.lower()
-    if c == "win+d":
-        _send_vk(0x5B, True); _send_vk(0x44, True)
-        _send_vk(0x44, False); _send_vk(0x5B, False)
-    elif c == "alt+tab":
-        _send_vk(0x12, True); _send_vk(0x09, True)
-        _send_vk(0x09, False); _send_vk(0x12, False)
-    elif c == "ctrl+shift+esc":
-        _send_vk(0x11, True); _send_vk(0x10, True); _send_vk(0x1B, True)
-        _send_vk(0x1B, False); _send_vk(0x10, False); _send_vk(0x11, False)
-
-
-def handle_input_packet(raw: str) -> None:
-    try:
-        msg = json.loads(raw)
-    except Exception:
-        return
-    t = msg.get("t")
-    if t == "mm":
-        _move_mouse_norm(msg["x"], msg["y"])
-    elif t == "md":
-        _mouse_button(msg["x"], msg["y"], int(msg.get("b", 0)), True)
-    elif t == "mu":
-        _mouse_button(msg["x"], msg["y"], int(msg.get("b", 0)), False)
-    elif t == "wh":
-        _mouse_wheel(int(msg.get("dy", 0)))
-    elif t == "kd":
-        vk = _js_code_to_vk(str(msg.get("code") or ""), str(msg.get("key") or ""))
-        if vk is not None:
-            _send_vk(vk, True)
-    elif t == "ku":
-        vk = _js_code_to_vk(str(msg.get("code") or ""), str(msg.get("key") or ""))
-        if vk is not None:
-            _send_vk(vk, False)
-    elif t == "combo":
-        _send_combo(str(msg.get("combo") or ""))
-
-
-# ==============================================================================
-# RYCHLÝ WEBRTC VIDEO TRACK (MSS -> BGRA -> PYAV SWSCALE YUV420P)
-# ==============================================================================
-class ScreenVideoTrack(VideoStreamTrack):
-    kind = "video"
-
-    def __init__(self, fps: int = 30, max_width: int = 1280, monitor_index: int = 1):
-        super().__init__()
-        self.fps = max(10, min(60, fps))
-        self.max_width = max_width
-        self.monitor_index = monitor_index
-        self._sct: Optional[mss.mss] = None
-        self._mon: Optional[Dict[str, int]] = None
-        self._target_size: Optional[tuple[int, int]] = None
-        self._frame_interval = 1.0 / self.fps
-        self._start_time: Optional[float] = None
-        self._frame_idx = 0
-
-    def _ensure_sct(self) -> None:
-        if self._sct is None:
-            self._sct = mss.mss()
-            idx = self.monitor_index if len(self._sct.monitors) > self.monitor_index else 0
-            self._mon = self._sct.monitors[idx]
-            w, h = self._mon["width"], self._mon["height"]
-            if w > self.max_width:
-                scale = self.max_width / float(w)
-                tw = (int(w * scale) // 2) * 2
-                th = (int(h * scale) // 2) * 2
-            else:
-                tw = (w // 2) * 2
-                th = (h // 2) * 2
-            self._target_size = (tw, th)
-
-    async def recv(self) -> av.VideoFrame:
-        now = time.perf_counter()
-        if self._start_time is None:
-            self._start_time = now
-            self._frame_idx = 0
-        else:
-            self._frame_idx += 1
-            target = self._start_time + (self._frame_idx * self._frame_interval)
-            delay = target - now
-            if delay > 0:
-                await asyncio.sleep(delay)
-
-        self._ensure_sct()
-        shot = self._sct.grab(self._mon)
-        arr = np.frombuffer(shot.bgra, dtype=np.uint8).reshape((shot.height, shot.width, 4))
-        frame = av.VideoFrame.from_ndarray(arr, format="bgra")
-        tw, th = self._target_size
-        frame = frame.reformat(width=tw, height=th, format="yuv420p")
-
-        frame.pts = int(self._frame_idx * (90000 / self.fps))
-        frame.time_base = fractions.Fraction(1, 90000)
-        return frame
-
-    def stop(self) -> None:
-        super().stop()
-        if self._sct is not None:
-            try:
-                self._sct.close()
-            except Exception:
-                pass
-            self._sct = None
-
-
-# ==============================================================================
-# SIGNALLING SMYČKA & SPRÁVA PEER CONNECTIONS
-# ==============================================================================
-def _build_ice_config() -> RTCConfiguration:
-    servers = [
-        RTCIceServer(urls=["stun:stun.l.google.com:19302", "stun:stun1.l.google.com:19302", "stun:stun.cloudflare.com:3478"])
+    app.router.routes[:] = [
+        r for r in app.router.routes
+        if not (getattr(r, "path", None) == "/" and "GET" in (getattr(r, "methods", set()) or set()))
     ]
-    turn_url = os.getenv("TURN_URL", "").strip()
-    if turn_url:
-        servers.append(
-            RTCIceServer(
-                urls=[u.strip() for u in turn_url.split(",") if u.strip()],
-                username=os.getenv("TURN_USER", "").strip() or None,
-                credential=os.getenv("TURN_PASS", "").strip() or None,
-            )
-        )
-    return RTCConfiguration(iceServers=servers)
 
-
-async def run_host(server_url: str, api_token: str, pc_name: str, fps: int, max_width: int, monitor: int) -> None:
-    ws_base = server_url.rstrip("/").replace("https://", "wss://").replace("http://", "ws://")
-    sig_url = f"{ws_base}/ws/webrtc?role=host&token={urllib.parse.quote(api_token)}&pc={urllib.parse.quote(pc_name)}"
-    peers: Dict[str, tuple[RTCPeerConnection, ScreenVideoTrack]] = {}
-
-    async def close_peer(vid: str) -> None:
-        entry = peers.pop(vid, None)
-        if entry:
-            pc, track = entry
-            track.stop()
-            try:
-                await pc.close()
-            except Exception:
-                pass
-            print(f"[RTC] Viewer {vid} odpojen.")
-
-    while True:
+    @app.get("/", response_class=HTMLResponse)
+    def titan_v3_index(request: Request):
+        import main as _m
         try:
-            print(f"[RTC] Připojuji signalling na {server_url} jako '{pc_name}' ({fps} FPS, max {max_width}px)...")
-            async with websockets.connect(sig_url, max_size=8 * 1024 * 1024) as ws:
-                print(f"[RTC] ONLINE! Otevři v prohlížeči: {server_url.rstrip('/')}/rtc-pc")
-                async for raw in ws:
-                    msg = json.loads(raw)
-                    mtype = msg.get("type")
-                    vid = msg.get("viewer_id")
-                    if not vid:
-                        continue
+            is_master = getattr(_m, "IS_MASTER_NODE", True)
+            if not is_master and not STATE.get("config", {}).get("setup_completed", False):
+                from fastapi.responses import RedirectResponse
+                return RedirectResponse(url="/setup", status_code=302)
 
-                    if mtype == "offer":
-                        await close_peer(vid)
-                        pc = RTCPeerConnection(configuration=_build_ice_config())
-                        track = ScreenVideoTrack(fps=fps, max_width=max_width, monitor_index=monitor)
-                        peers[vid] = (pc, track)
+            user = current_user(request)
+            def_name = getattr(_m, "DEFAULT_INSTANCE_NAME", "VaultGrid Cloud")
+            def_tag = getattr(_m, "DEFAULT_EDITION_TAG", "APEX Titan OS")
+            nid = getattr(_m, "NODE_ID", "master")
 
-                        @pc.on("datachannel")
-                        def on_dc(channel):
-                            print(f"[RTC] DataChannel otevřen: '{channel.label}' (viewer {vid})")
-                            @channel.on("message")
-                            def on_msg(data):
-                                if isinstance(data, str):
-                                    handle_input_packet(data)
+            css = ""
+            if hasattr(_m, "_render_css"):
+                try: css = _m._render_css()
+                except Exception: pass
+            if not css and hasattr(_m, "UNIFIED_CSS"):
+                css = _m.UNIFIED_CSS
+            if not css and hasattr(_m, "CLASSIC_OMV_GLASS_CSS"):
+                css = _m.CLASSIC_OMV_GLASS_CSS
 
-                        @pc.on("connectionstatechange")
-                        async def on_state():
-                            print(f"[RTC] Stav spojení ({vid}): {pc.connectionState}")
-                            if pc.connectionState in ("failed", "closed"):
-                                await close_peer(vid)
+            if not user:
+                logo_url = STATE.get("config", {}).get("brand_logo_url", "")
+                logo_html = f'<img src="{html.escape(logo_url)}" style="width:36px;height:36px;border-radius:9px;object-fit:cover;">' if logo_url else ""
+                login_tpl = getattr(_m, "LOGIN_HTML", "<h2>Přihlášení</h2>")
+                return HTMLResponse(
+                    login_tpl
+                    .replace("__CSS__", css)
+                    .replace("__THEME__", html.escape(STATE.get("config", {}).get("theme", "dark")))
+                    .replace("__BRAND_MAIN__", html.escape(STATE.get("config", {}).get("instance_name", def_name)))
+                    .replace("__BRAND_SUB__", html.escape(STATE.get("config", {}).get("edition_tag", def_tag)))
+                    .replace("__BRAND_LOGO__", logo_html)
+                    .replace("__NODE_ID__", html.escape(nid))
+                )
 
-                        pc.addTrack(track)
-                        offer = RTCSessionDescription(sdp=msg["sdp"], type=msg.get("sdpType", "offer"))
-                        await pc.setRemoteDescription(offer)
-                        answer = await pc.createAnswer()
-                        await pc.setLocalDescription(answer)
+            boot = _m.build_bootstrap(user)
+            raw_ws = getattr(_m, "WORKSTATION_HTML", "")
+            js_start = raw_ws.find("<script>")
+            js_end = raw_ws.rfind("</script>")
+            main_js = raw_ws[js_start + 8:js_end] if (js_start != -1 and js_end != -1) else ""
 
-                        await ws.send(json.dumps({
-                            "viewer_id": vid,
-                            "type": "answer",
-                            "sdp": pc.localDescription.sdp,
-                            "sdpType": pc.localDescription.type,
-                        }))
-                        print(f"[RTC] Odeslán SDP Answer pro viewer {vid}.")
+            existing_ids = set(re.findall(r'id=["\']([a-zA-Z0-9_-]+)["\']', WORKSTATION_V3_HTML))
+            needed_ids = set(re.findall(r'getElementById\(["\']([a-zA-Z0-9_-]+)["\']\)', main_js))
+            missing_ids = sorted(i for i in needed_ids if i not in existing_ids)
+            auto_legacy_html = "\n    ".join(f'<input id="{html.escape(mid)}" value="" style="display:none;">' for mid in missing_ids)
 
-                    elif mtype == "ice":
-                        entry = peers.get(vid)
-                        cand = msg.get("candidate")
-                        if entry and isinstance(cand, dict) and cand.get("candidate"):
-                            try:
-                                c = candidate_from_sdp(cand["candidate"])
-                                c.sdpMid = cand.get("sdpMid")
-                                c.sdpMLineIndex = cand.get("sdpMLineIndex")
-                                await entry[0].addIceCandidate(c)
-                            except Exception:
-                                pass
+            safe_json_fn = getattr(_m, "safe_json_for_html", lambda x: json.dumps(x, default=str))
 
-                    elif mtype == "viewer_left":
-                        await close_peer(vid)
+            page = (
+                WORKSTATION_V3_HTML
+                .replace("__CSS__", css)
+                .replace("__AUTO_LEGACY_IDS__", auto_legacy_html)
+                .replace("__THEME__", html.escape(user.get("theme") or STATE.get("config", {}).get("theme", "dark")))
+                .replace("__BRAND_MAIN__", html.escape(STATE.get("config", {}).get("instance_name", def_name)))
+                .replace("__BRAND_SUB__", html.escape(STATE.get("config", {}).get("edition_tag", def_tag)))
+                .replace("__NODE_ID__", html.escape(nid))
+                .replace("__MAIN_JS__", main_js)
+                .replace("__BOOTSTRAP_JSON__", safe_json_fn(boot))
+            )
+            return HTMLResponse(page)
+        except Exception:
+            trace = traceback.format_exc()
+            return HTMLResponse(
+                f"<pre style='color:#ef4444;background:#060a12;padding:30px;font-size:14px;font-family:monospace;'><h1>500 Error v VaultGrid V3</h1>{html.escape(trace)}</pre>",
+                status_code=500
+            )
 
-        except Exception as exc:
-            print(f"[RTC] Signalling odpojen ({exc}). Znovu za 4s...")
-            for vid in list(peers.keys()):
-                await close_peer(vid)
-            await asyncio.sleep(4)
+    @router.get("/api/unified/omni-search")
+    def omni_search(request: Request, q: str = ""):
+        require_user(request)
+        query = (q or "").strip().lower()
+        items = []
+        default_actions = [
+            {"title": "P2P WebRTC Remote Desktop (30-60 FPS)", "desc": "Přímé PC ↔ Prohlížeč spojení bez bandwidthu přes server", "icon": "⚡", "category": "Remote", "action": "url", "url": "/rtc-pc"},
+            {"title": "Moje PC (WS Fallback & WoL)", "desc": "Disky, PowerShell, Správce úloh a Wake-on-LAN", "icon": "🖥️", "category": "PC", "action": "url", "url": "/my-pc"},
+            {"title": "Core & BYOS (1-Klik Párování & Pooly)", "desc": "Připoj vlastní PC 6místným kódem nebo vlastní HF/S3 úložiště", "icon": "🔗", "category": "Core", "action": "url", "url": "/byos"},
+            {"title": "Edge Tunely & Zero-Trust Mesh VPN", "desc": "Vystav lokální služby přes HTTPS bez veřejné IP", "icon": "🌐", "category": "Síť", "action": "url", "url": "/tunnels"},
+            {"title": "Time Machine (WORM Zálohy)", "desc": "Anti-Ransomware časové snímky Windows složek i Cloudu", "icon": "⏳", "category": "Zálohy", "action": "url", "url": "/timemachine"},
+            {"title": "VaultSwarm (P2P Roj)", "desc": "Šifrované shardy na discích přátel", "icon": "🌐", "category": "Storage", "action": "url", "url": "/swarm"},
+            {"title": "1-Click Docker App Store", "desc": "Nasazení služeb na vlastním uzlu", "icon": "📦", "category": "Apps", "action": "url", "url": "/apps"},
+            {"title": "Security Shield (A+)", "desc": "WAF, Audit & Ochrana", "icon": "🛡️", "category": "Bezpečnost", "action": "url", "url": "/security"},
+            {"title": "Stáhnout Windows .EXE Agent", "desc": "Virtuální disk V:\\ a PC Agent", "icon": "💻", "category": "Stažení", "action": "url", "url": "/api/agent/download-exe"},
+        ]
+        for act in default_actions:
+            if not query or query in act["title"].lower() or query in act["desc"].lower():
+                items.append(act)
+        for f in STATE.get("files", []):
+            if f.get("trashed"):
+                continue
+            fname = f.get("name", "")
+            if query and query in fname.lower():
+                items.append({"title": fname, "desc": f"Soubor ({round(f.get('size_bytes',0)/1024,1)} KB)", "icon": "📄", "category": "VFS", "action": "url", "url": f"/api/files/raw/{f['id']}"})
+            if len(items) >= 15:
+                break
+        return {"ok": True, "items": items[:15]}
 
+    @router.get("/core/install.sh", response_class=PlainTextResponse)
+    def core_install_script(token: str = ""):
+        return PlainTextResponse(CORE_INSTALL_SH.replace("__MASTER_URL__", PUBLIC_URL).replace("__NODE_ID__", f"core-{uuid.uuid4().hex[:6]}").replace("__TOKEN__", token or "vg_core_token"))
 
-def main() -> None:
-    cfg = load_agent_cfg()
-    p = argparse.ArgumentParser(description="VaultGrid P2P WebRTC Host")
-    p.add_argument("--server", default=cfg["server_url"])
-    p.add_argument("--token", default=cfg["api_token"])
-    p.add_argument("--pc", default=cfg["pc_name"])
-    p.add_argument("--fps", type=int, default=30)
-    p.add_argument("--width", type=int, default=1280)
-    p.add_argument("--monitor", type=int, default=1)
-    args = p.parse_args()
+    @router.post("/api/core/activate-license")
+    async def activate_core_license(request: Request):
+        u = require_user(request)
+        key = str((await request.json()).get("license_key") or "").strip().upper()
+        if not (key.startswith("VG-CORE-") and len(key) >= 16):
+            raise HTTPException(status_code=400, detail="Neplatný licenční klíč")
+        STATE["config"]["core_licensed"] = True
+        STATE["config"]["core_license_key"] = key
+        add_audit(u["username"], "CORE_LICENSE", "INFO", f"Aktivována licence: {key[:12]}...")
+        save_state(STATE, sync_hf=True)
+        return {"ok": True, "message": "Licence VaultGrid Core aktivována!"}
 
-    if not args.token:
-        print("Chyba: Chybí API token. Spáruj PC přes VaultGrid-Agent.exe nebo předej --token <tvuj_token>.")
-        sys.exit(1)
-
-    asyncio.run(run_host(args.server, args.token, args.pc, args.fps, args.width, args.monitor))
-
-
-if __name__ == "__main__":
-    main()
+    app.include_router(router)
