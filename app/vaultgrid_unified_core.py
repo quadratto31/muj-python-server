@@ -16,18 +16,18 @@ from app.ultra_ui_app import ULTRA_CORE_VIEWS_HTML, ULTRA_CORE_JS
 from app.ultra_ui_workspace import ULTRA_WORKSPACE_VIEWS_HTML, ULTRA_WORKSPACE_JS
 
 ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
-<html lang="cs" data-theme="__THEME__">
+<html lang="cs" data-theme="obsidian">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="manifest" href="/manifest.json">
-  <title>__INSTANCE__ — VaultGrid OS v4.0 Ultra</title>
+  <title>__BRAND_MAIN__ — VaultGrid OS v4.0 Ultra</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
   <style>__ULTRA_CSS__</style>
 </head>
 <body onclick="closeAllPopups()">
   <div class="vg-shell">
-    <!-- LEVÝ PANEL / SIDEBAR -->
+    <!-- SIDEBAR -->
     <aside class="vg-sidebar" id="vg-sidebar">
       <div>
         <div class="vg-brand-row">
@@ -38,7 +38,7 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
               <span style="font-size:11px; color:var(--text-dim);">__EDITION__</span>
             </div>
           </div>
-          <span class="vg-pill accent mono" style="font-size:10px;">__NODE_ID__</span>
+          <span class="pill accent mono" style="font-size:10px;">__NODE_ID__</span>
         </div>
 
         <nav class="vg-nav-group">
@@ -62,12 +62,8 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
           <div class="vg-nav-item" id="nav-users" onclick="goView('users')">
             <span class="vg-nav-left"><span>👥</span><span>Uživatelé & Tokeny</span></span>
           </div>
-          <div class="vg-nav-item" id="nav-fleet" onclick="goView('fleet')">
-            <span class="vg-nav-left"><span>🌐</span><span>UniFi Fleet NOC</span></span>
-          </div>
           <div class="vg-nav-item" id="nav-trash" onclick="goView('trash')">
             <span class="vg-nav-left"><span>🗑️</span><span>Koš</span></span>
-            <span class="vg-pill" id="sb-trash-cnt" style="font-size:10px;">0</span>
           </div>
           <div class="vg-nav-item" id="nav-settings" onclick="goView('settings')">
             <span class="vg-nav-left"><span>⚙️</span><span>Nastavení & Témata</span></span>
@@ -75,41 +71,17 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
         </nav>
 
         <nav class="vg-nav-group">
-          <div class="vg-nav-lbl">Moduly & Rozhraní</div>
-          <a class="vg-nav-item" href="/rtc-pc">
-            <span class="vg-nav-left"><span style="color:#38bdf8;">⚡</span><span>P2P WebRTC (60 FPS)</span></span>
-            <span class="vg-pill ok" style="font-size:9.5px;">LIVE</span>
-          </a>
-          <a class="vg-nav-item" href="/delta">
-            <span class="vg-nav-left"><span>📦</span><span>4MB Delta Sync</span></span>
-          </a>
-          <a class="vg-nav-item" href="/my-pc">
-            <span class="vg-nav-left"><span>🖥️</span><span>Moje PC (WS & WoL)</span></span>
-          </a>
-          <a class="vg-nav-item" href="/byos">
-            <span class="vg-nav-left"><span>🔗</span><span>Core & BYOS Pooly</span></span>
-          </a>
-          <a class="vg-nav-item" href="/tunnels">
-            <span class="vg-nav-left"><span>🌐</span><span>Edge HTTPS Tunely</span></span>
-          </a>
-          <a class="vg-nav-item" href="/timemachine">
-            <span class="vg-nav-left"><span>⏳</span><span>WORM Time Machine</span></span>
-          </a>
-          <a class="vg-nav-item" href="/shop">
-            <span class="vg-nav-left"><span>🏪</span><span>E-Shop 2.0 (QR 0%)</span></span>
-          </a>
-          <a class="vg-nav-item" href="/pass">
-            <span class="vg-nav-left"><span>🔐</span><span>VaultPass Trezor</span></span>
-          </a>
-          <a class="vg-nav-item" href="/split">
-            <span class="vg-nav-left"><span>💸</span><span>VaultSplit & Záruky</span></span>
-          </a>
-          <a class="vg-nav-item" href="/continuity">
-            <span class="vg-nav-left"><span>📱</span><span>Universal Continuity</span></span>
-          </a>
-          <a class="vg-nav-item" href="/apps">
-            <span class="vg-nav-left"><span>🐳</span><span>Docker Store</span></span>
-          </a>
+          <div class="vg-nav-lbl">Moduly & Aplikace</div>
+          <a class="vg-nav-item" href="/ai"><span class="vg-nav-left"><span>🤖</span><span>AI Studio</span></span></a>
+          <a class="vg-nav-item" href="/rtc-pc"><span class="vg-nav-left"><span>⚡</span><span>P2P WebRTC Desktop</span></span></a>
+          <a class="vg-nav-item" href="/delta"><span class="vg-nav-left"><span>📦</span><span>4MB Delta Sync</span></span></a>
+          <a class="vg-nav-item" href="/my-pc"><span class="vg-nav-left"><span>🖥️</span><span>Moje PC (TeamViewer)</span></span></a>
+          <a class="vg-nav-item" href="/byos"><span class="vg-nav-left"><span>🔗</span><span>Core & BYOS Pooly</span></span></a>
+          <a class="vg-nav-item" href="/shop"><span class="vg-nav-left"><span>🏪</span><span>E-Shop 2.0 (QR 0%)</span></span></a>
+          <a class="vg-nav-item" href="/pass"><span class="vg-nav-left"><span>🔐</span><span>VaultPass Trezor</span></span></a>
+          <a class="vg-nav-item" href="/split"><span class="vg-nav-left"><span>💸</span><span>VaultSplit & Záruky</span></span></a>
+          <a class="vg-nav-item" href="/factory"><span class="vg-nav-left"><span>🏭</span><span>Server Factory</span></span></a>
+          <a class="vg-nav-item" href="/diagnostics"><span class="vg-nav-left"><span>🛡️</span><span>Self-Healing Strážce</span></span></a>
         </nav>
       </div>
 
@@ -129,7 +101,7 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
       </div>
     </aside>
 
-    <!-- HLAVNÍ ČÁST -->
+    <!-- MAIN -->
     <div class="vg-main">
       <header class="vg-topbar">
         <div style="display:flex; align-items:center; gap:10px;">
@@ -141,12 +113,10 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
         </div>
 
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <a class="vg-btn vg-btn-sm" href="/rtc-pc" style="color:#38bdf8; border-color:var(--accent-glow);">⚡ P2P WebRTC</a>
-          <a class="vg-btn vg-btn-sm" href="/delta">📦 Delta Sync</a>
-          <a class="vg-btn vg-btn-sm" href="/my-pc">🖥️ Moje PC</a>
-          <a class="vg-btn vg-btn-sm" href="/tunnels">🌐 Tunely</a>
-          <a class="vg-btn vg-btn-sm" href="/security" style="color:#34d399;">🛡️ A+</a>
-          <a class="vg-btn vg-btn-sm vg-btn-primary" href="/api/agent/download-exe">⬇️ .EXE</a>
+          <a class="vg-btn vg-btn-sm" href="/ai" style="color:#38bdf8;">🤖 AI Studio</a>
+          <a class="vg-btn vg-btn-sm" href="/rtc-pc">⚡ WebRTC</a>
+          <a class="vg-btn vg-btn-sm" href="/shop">🏪 E-Shop</a>
+          <a class="vg-btn vg-btn-sm" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
           <button class="vg-btn vg-btn-sm" onclick="cycleTheme()" title="Změnit téma vzhledu">🌓</button>
         </div>
       </header>
@@ -158,28 +128,20 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- GLOBÁLNÍ MODAL -->
   <div class="vg-modal-bg" id="vg-modal-bg" onclick="if(event.target===this) closeModal()">
     <div class="vg-modal" id="vg-modal-body"></div>
   </div>
-
-  <!-- PLOVOUCÍ KONTEXTOVÉ MENU -->
   <div class="vg-ctx" id="vg-ctx"></div>
-
-  <!-- OMNIBAR DIALOG -->
   <div class="vg-omni-bg" id="vg-omni-bg" onclick="if(event.target===this) closeOmnibar()">
     <div class="vg-omni-box">
-      <input class="vg-omni-inp" id="vg-omni-inp" placeholder="Napiš název souboru, funkci, příkaz (např. webrtc, delta, hesla)..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
+      <input class="vg-omni-inp" id="vg-omni-inp" placeholder="Napiš název souboru, funkci, příkaz..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
       <div class="vg-omni-list" id="vg-omni-list"></div>
     </div>
   </div>
-
-  <!-- TOAST NOTIFIKACE -->
   <div class="vg-toast-stack" id="vg-toast-stack"></div>
 
   <script>
     function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
-
     let BOOT = __BOOTSTRAP_JSON__;
     let ACTIVE_VIEW = 'dashboard';
 
@@ -193,20 +155,18 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
       setTimeout(() => { d.remove(); }, 3200);
     }
 
-    function openModal(innerHtml) {
-      document.getElementById('vg-modal-body').innerHTML = innerHtml;
+    function openModal(html) {
+      document.getElementById('vg-modal-body').innerHTML = html;
       document.getElementById('vg-modal-bg').style.display = 'flex';
     }
     function closeModal() {
       document.getElementById('vg-modal-bg').style.display = 'none';
       document.getElementById('vg-modal-body').innerHTML = '';
     }
-
     function closeAllPopups() {
       const ctx = document.getElementById('vg-ctx');
       if (ctx) ctx.style.display = 'none';
     }
-
     function toggleMobileNav() {
       document.getElementById('vg-sidebar').classList.toggle('open');
     }
@@ -222,7 +182,6 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
       else if (viewId === 'files') renderVfs();
       else if (viewId === 'studio') { renderStudioSelect(); if (!STUDIO_CUR_ID && BOOT.files.length) openStudioTab(BOOT.files[0].id); }
       else if (viewId === 'users') renderUsersAndTokens();
-      else if (viewId === 'fleet') renderFleetNoc();
       else if (viewId === 'trash') renderTrash();
       else if (viewId === 'settings') renderSettingsCore();
     }
@@ -236,7 +195,6 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
           if (ACTIVE_VIEW === 'files') renderVfs();
           else if (ACTIVE_VIEW === 'trash') renderTrash();
           else if (ACTIVE_VIEW === 'users') renderUsersAndTokens();
-          else if (ACTIVE_VIEW === 'fleet') renderFleetNoc();
         }
       } catch (e) {}
     }
@@ -254,7 +212,6 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
       location.reload();
     }
 
-    // ==================== OMNIBAR DIALOG ====================
     let omniItems = [], omniIdx = 0;
     const omniBg = document.getElementById('vg-omni-bg');
     const omniInp = document.getElementById('vg-omni-inp');
@@ -272,38 +229,15 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
       q = (q || '').trim().toLowerCase();
       omniIdx = 0;
       const staticActions = [
-        { title: 'Přehled & Telemetrie (Dashboard)', desc: 'Živé SVG grafy zatížení, paměti a sítě', icon: '⚡', action: () => goView('dashboard') },
-        { title: 'VFS Explorer 4.0 (Správce souborů)', desc: 'Soubory na cloudu, 4MB Delta nahrávání', icon: '📁', action: () => goView('files') },
-        { title: 'P2P WebRTC Remote Desktop (60 FPS)', desc: 'Přímé PC spojení bez server bandwidthu', icon: '⚡', action: () => location.href = '/rtc-pc' },
-        { title: '4MB Block-Level Delta Sync', desc: 'Deduplikované nahrávání a streaming velkých souborů', icon: '📦', action: () => location.href = '/delta' },
-        { title: 'Moje PC (WS Remote & WoL)', desc: 'Vzdálená plocha, disky PC, probuzení po síti', icon: '🖥️', action: () => location.href = '/my-pc' },
-        { title: 'Core & BYOS (1-Klik Párování)', desc: 'Připojit PC 6místným kódem nebo přidat disk', icon: '🔗', action: () => location.href = '/byos' },
-        { title: 'Code & Live Web Studio', desc: 'Úprava HTML, CSS, JS a živý náhled', icon: '💻', action: () => goView('studio') },
-        { title: 'Konzole & Shell', desc: 'Diagnostické serverové příkazy', icon: '⌨️', action: () => goView('terminal') },
-        { title: 'WORM Time Machine', desc: 'Anti-ransomware časové snímky složek', icon: '⏳', action: () => location.href = '/timemachine' },
-        { title: 'VaultPass Trezor hesel', desc: 'AES-256-GCM šifrovaná hesla a dědictví', icon: '🔐', action: () => location.href = '/pass' },
-        { title: 'VaultSplit & Záruky', desc: 'Rozpočítání výdajů s QR platbami a hlídač smluv', icon: '💸', action: () => location.href = '/split' },
-        { title: 'VaultCommerce 2.0 (E-Shop)', desc: 'Prodej ze složky VFS s 0 % provize', icon: '🏪', action: () => location.href = '/shop' },
-        { title: 'Stáhnout Windows Agent .EXE', desc: 'Instalátor disku V:\\ a PC klienta', icon: '💻', action: () => location.href = '/api/agent/download-exe' },
+        { title: 'AI Studio', desc: 'Chytrý asistent a RAG nad soubory', icon: '🤖', action: () => location.href = '/ai' },
+        { title: 'Přehled & Telemetrie', desc: 'Živé SVG grafy zatížení', icon: '⚡', action: () => goView('dashboard') },
+        { title: 'VFS Explorer 4.0', desc: 'Správa souborů a delta upload', icon: '📁', action: () => goView('files') },
+        { title: 'P2P WebRTC Desktop', desc: '60 FPS vzdálená plocha', icon: '⚡', action: () => location.href = '/rtc-pc' },
+        { title: 'Server Factory', desc: 'Expedice nových uzlů', icon: '🏭', action: () => location.href = '/factory' },
+        { title: 'VaultPass Trezor', desc: 'Šifrovaná hesla a dědictví', icon: '🔐', action: () => location.href = '/pass' },
+        { title: 'VaultCommerce 2.0 (E-Shop)', desc: 'Prodej se 0% provizí', icon: '🏪', action: () => location.href = '/shop' },
       ];
-
       omniItems = staticActions.filter(a => !q || a.title.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q));
-
-      // Vyhledání ve VFS položkách
-      (BOOT.files || []).filter(f => !f.trashed).forEach(f => {
-        if (!q || f.name.toLowerCase().includes(q)) {
-          omniItems.push({
-            title: f.name,
-            desc: f.type === 'folder' ? 'Složka ve VFS' : `${fmtBytes(f.size_bytes)} • ${f.acl}`,
-            icon: fileIcon(f),
-            action: () => {
-              if (f.type === 'folder') { goView('files'); openVfsDir(f.id); }
-              else { onItemDblClick(f.id); }
-            }
-          });
-        }
-      });
-      omniItems = omniItems.slice(0, 16);
       renderOmniList();
     }
 
@@ -337,48 +271,14 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
       it.action();
     }
 
-    // ==================== GLOBÁLNÍ KLÁVESOVÉ ZKRATKY ====================
-    let gPrefix = false, gTimer = null;
-    document.addEventListener('keydown', (e) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
-        e.preventDefault();
-        omniBg.style.display === 'flex' ? closeOmnibar() : openOmnibar();
-        return;
-      }
-      if (e.key === 'Escape') {
-        closeOmnibar(); closeModal(); closeAllPopups();
-        return;
-      }
-      if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
-      if (e.key.toLowerCase() === 'g') {
-        gPrefix = true;
-        clearTimeout(gTimer);
-        gTimer = setTimeout(() => { gPrefix = false; }, 1000);
-        return;
-      }
-      if (gPrefix) {
-        gPrefix = false;
-        const k = e.key.toLowerCase();
-        if (k === 'd') goView('dashboard');
-        else if (k === 'f') goView('files');
-        else if (k === 's') goView('studio');
-        else if (k === 't') goView('terminal');
-      }
-    });
-
     __ULTRA_CORE_JS__
     __ULTRA_WORKSPACE_JS__
 
-    // INICIALIZACE APLIKACE PO NAČTENÍ
     function initUltraApp() {
       const u = BOOT.user || {};
       const savedTheme = localStorage.getItem('vg_theme') || u.theme || 'obsidian';
       document.documentElement.setAttribute('data-theme', savedTheme);
       document.getElementById('sb-user-lbl').textContent = u.username || 'admin';
-      if (window.innerWidth <= 960) {
-        const mb = document.getElementById('btn-mobile-nav');
-        if (mb) mb.style.display = 'inline-flex';
-      }
       goView('dashboard');
       startTelemetryStream();
     }
@@ -395,7 +295,42 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
     STATE = ctx["STATE"]
     current_user = ctx["current_user"]
 
-    # Přepíše výchozí routu '/' čistým Ultra rozhraním
+    import main as _m
+
+    # BULLSEYE FIX: Úplně přepíšeme build_bootstrap v main.py, aby nikdy nepadnul na chybějící 'label'
+    def _bulletproof_build_bootstrap(user):
+        tokens = []
+        for t in STATE.get("api_tokens", []):
+            if not isinstance(t, dict):
+                continue
+            lbl = t.get("label") or t.get("name") or t.get("id") or "Token"
+            tok = str(t.get("token") or "")
+            masked = (tok[:10] + "..." + tok[-4:]) if len(tok) > 14 else "****************"
+            tokens.append({
+                "id": t.get("id", "tok_x"),
+                "label": lbl,
+                "masked": masked,
+                "created_at": t.get("created_at", _m.now_iso()),
+            })
+        
+        return {
+            "config": STATE.get("config", {}),
+            "user": {k: v for k, v in user.items() if k not in ("password_hash", "totp_secret")},
+            "supabase_connected": bool(_m.supabase),
+            "hf_connected": bool(_m.hf_api),
+            "hf_repo": _m.HF_STORAGE_POOL[0] if _m.HF_STORAGE_POOL else "default",
+            "storage_used_bytes": sum(int(f.get("size_bytes", 0)) for f in STATE.get("files", []) if f.get("type") == "file" and not f.get("trashed")),
+            "plans": _m.PLANS,
+            "files": [f for f in STATE.get("files", []) if not f.get("trashed")],
+            "storage_pools": [{k: v for k, v in p.items() if k != "token"} for p in STATE.get("storage_pools", [])],
+            "users": [{k: v for k, v in usr.items() if k != "password_hash"} for usr in _m.sb_list_users()],
+            "audit_logs": STATE.get("audit_logs", [])[:40],
+            "fleet_nodes": STATE.get("fleet_nodes", {}),
+            "api_tokens": tokens,
+        }
+
+    _m.build_bootstrap = _bulletproof_build_bootstrap
+
     app.router.routes[:] = [
         r for r in app.router.routes
         if not (getattr(r, "path", None) == "/" and "GET" in (getattr(r, "methods", set()) or set()))
@@ -403,7 +338,6 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
 
     @app.get("/", response_class=HTMLResponse)
     def ultra_index_route(request: Request):
-        import main as _m
         try:
             is_master = getattr(_m, "IS_MASTER_NODE", True)
             if not is_master and not STATE.get("config", {}).get("setup_completed", False):
@@ -468,5 +402,28 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
                 f"<pre style='color:#ef4444;background:#050811;padding:30px;font-family:monospace;font-size:13px;'><h1>500 Internal Error v Ultra UI</h1>{html.escape(trace)}</pre>",
                 status_code=500,
             )
+
+    @router.get("/api/unified/omni-search")
+    def omni_search(request: Request, q: str = ""):
+        require_user(request)
+        query = (q or "").strip().lower()
+        items = [
+            {"title": "P2P WebRTC Remote Desktop (30-60 FPS)", "desc": "Přímé PC ↔ Prohlížeč spojení bez bandwidthu přes server", "icon": "⚡", "category": "Remote", "action": "url", "url": "/rtc-pc"},
+            {"title": "Moje PC (WS Fallback & WoL)", "desc": "Disky, PowerShell, Správce úloh a Wake-on-LAN", "icon": "🖥️", "category": "PC", "action": "url", "url": "/my-pc"},
+            {"title": "Core & BYOS (1-Klik Párování & Pooly)", "desc": "Připoj vlastní PC 6místným kódem nebo vlastní HF/S3 úložiště", "icon": "🔗", "category": "Core", "action": "url", "url": "/byos"},
+            {"title": "Edge Tunely & Zero-Trust Mesh VPN", "desc": "Vystav lokální služby přes HTTPS bez veřejné IP", "icon": "🌐", "category": "Síť", "action": "url", "url": "/tunnels"},
+            {"title": "Time Machine (WORM Zálohy)", "desc": "Anti-Ransomware časové snímky Windows složek i Cloudu", "icon": "⏳", "category": "Zálohy", "action": "url", "url": "/timemachine"},
+            {"title": "VaultSwarm (P2P Roj)", "desc": "Šifrované shardy na discích přátel", "icon": "🌐", "category": "Storage", "action": "url", "url": "/swarm"},
+            {"title": "1-Click Docker App Store", "desc": "Nasazení služeb na vlastním uzlu", "icon": "📦", "category": "Apps", "action": "url", "url": "/apps"},
+            {"title": "Security Shield (A+)", "desc": "WAF, Audit & Ochrana", "icon": "🛡️", "category": "Bezpečnost", "action": "url", "url": "/security"},
+            {"title": "Stáhnout Windows .EXE Agent", "desc": "Virtuální disk V:\\ a PC Agent", "icon": "💻", "category": "Stažení", "action": "url", "url": "/api/agent/download-exe"},
+        ]
+        res = [it for it in items if not query or query in it["title"].lower() or query in it["desc"].lower()]
+        for f in STATE.get("files", []):
+            if f.get("trashed"):
+                continue
+            if not query or query in f["name"].lower():
+                res.append({"title": f["name"], "desc": f.get("type") == "folder" ? "Složka ve VFS" : f"{f.get('size_bytes',0)} B", "icon": "📄", "category": "VFS", "action": "url", "url": f"/api/files/raw/{f['id']}"})
+        return {"ok": True, "items": res[:15]}
 
     app.include_router(router)
