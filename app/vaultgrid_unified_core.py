@@ -182,6 +182,7 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
       else if (viewId === 'files') renderVfs();
       else if (viewId === 'studio') { renderStudioSelect(); if (!STUDIO_CUR_ID && BOOT.files.length) openStudioTab(BOOT.files[0].id); }
       else if (viewId === 'users') renderUsersAndTokens();
+      else if (viewId === 'fleet') renderFleetNoc();
       else if (viewId === 'trash') renderTrash();
       else if (viewId === 'settings') renderSettingsCore();
     }
@@ -226,19 +227,13 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
     function closeOmnibar() { omniBg.style.display = 'none'; }
 
     async function onOmniInput(q) {
-      q = (q || '').trim().toLowerCase();
-      omniIdx = 0;
-      const staticActions = [
-        { title: 'AI Studio', desc: 'Chytrý asistent a RAG nad soubory', icon: '🤖', action: () => location.href = '/ai' },
-        { title: 'Přehled & Telemetrie', desc: 'Živé SVG grafy zatížení', icon: '⚡', action: () => goView('dashboard') },
-        { title: 'VFS Explorer 4.0', desc: 'Správa souborů a delta upload', icon: '📁', action: () => goView('files') },
-        { title: 'P2P WebRTC Desktop', desc: '60 FPS vzdálená plocha', icon: '⚡', action: () => location.href = '/rtc-pc' },
-        { title: 'Server Factory', desc: 'Expedice nových uzlů', icon: '🏭', action: () => location.href = '/factory' },
-        { title: 'VaultPass Trezor', desc: 'Šifrovaná hesla a dědictví', icon: '🔐', action: () => location.href = '/pass' },
-        { title: 'VaultCommerce 2.0 (E-Shop)', desc: 'Prodej se 0% provizí', icon: '🏪', action: () => location.href = '/shop' },
-      ];
-      omniItems = staticActions.filter(a => !q || a.title.toLowerCase().includes(q) || a.desc.toLowerCase().includes(q));
-      renderOmniList();
+      try {
+        const r = await fetch('/api/unified/omni-search?q=' + encodeURIComponent((q || '').trim()));
+        const d = await r.json();
+        omniItems = d.items || [];
+        omniIdx = 0;
+        renderOmniList();
+      } catch (e) {}
     }
 
     function renderOmniList() {
@@ -268,8 +263,37 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
       const it = omniItems[idx];
       if (!it) return;
       closeOmnibar();
-      it.action();
+      if (it.action === 'url' && it.url) window.location.href = it.url;
+      else if (typeof it.action === 'function') it.action();
     }
+
+    let gPrefix = false, gTimer = null;
+    document.addEventListener('keydown', (e) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        omniBg.style.display === 'flex' ? closeOmnibar() : openOmnibar();
+        return;
+      }
+      if (e.key === 'Escape') {
+        closeOmnibar(); closeModal(); closeAllPopups();
+        return;
+      }
+      if (document.activeElement && ['INPUT', 'TEXTAREA', 'SELECT'].includes(document.activeElement.tagName)) return;
+      if (e.key.toLowerCase() === 'g') {
+        gPrefix = true;
+        clearTimeout(gTimer);
+        gTimer = setTimeout(() => { gPrefix = false; }, 1000);
+        return;
+      }
+      if (gPrefix) {
+        gPrefix = false;
+        const k = e.key.toLowerCase();
+        if (k === 'd') goView('dashboard');
+        else if (k === 'f') goView('files');
+        else if (k === 's') goView('studio');
+        else if (k === 't') goView('terminal');
+      }
+    });
 
     __ULTRA_CORE_JS__
     __ULTRA_WORKSPACE_JS__
@@ -296,40 +320,18 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
     current_user = ctx["current_user"]
 
     import main as _m
+    for t in STATE.get("api_tokens", []):
+        if not t.get("label"):
+            t["label"] = t.get("name") or "API Token"
 
-    # BULLSEYE FIX: Úplně přepíšeme build_bootstrap v main.py, aby nikdy nepadnul na chybějící 'label'
-    def _bulletproof_build_bootstrap(user):
-        tokens = []
-        for t in STATE.get("api_tokens", []):
-            if not isinstance(t, dict):
-                continue
-            lbl = t.get("label") or t.get("name") or t.get("id") or "Token"
-            tok = str(t.get("token") or "")
-            masked = (tok[:10] + "..." + tok[-4:]) if len(tok) > 14 else "****************"
-            tokens.append({
-                "id": t.get("id", "tok_x"),
-                "label": lbl,
-                "masked": masked,
-                "created_at": t.get("created_at", _m.now_iso()),
-            })
-        
-        return {
-            "config": STATE.get("config", {}),
-            "user": {k: v for k, v in user.items() if k not in ("password_hash", "totp_secret")},
-            "supabase_connected": bool(_m.supabase),
-            "hf_connected": bool(_m.hf_api),
-            "hf_repo": _m.HF_STORAGE_POOL[0] if _m.HF_STORAGE_POOL else "default",
-            "storage_used_bytes": sum(int(f.get("size_bytes", 0)) for f in STATE.get("files", []) if f.get("type") == "file" and not f.get("trashed")),
-            "plans": _m.PLANS,
-            "files": [f for f in STATE.get("files", []) if not f.get("trashed")],
-            "storage_pools": [{k: v for k, v in p.items() if k != "token"} for p in STATE.get("storage_pools", [])],
-            "users": [{k: v for k, v in usr.items() if k != "password_hash"} for usr in _m.sb_list_users()],
-            "audit_logs": STATE.get("audit_logs", [])[:40],
-            "fleet_nodes": STATE.get("fleet_nodes", {}),
-            "api_tokens": tokens,
-        }
-
-    _m.build_bootstrap = _bulletproof_build_bootstrap
+    if hasattr(_m, "build_bootstrap"):
+        _orig_bb = _m.build_bootstrap
+        def _safe_bb(user):
+            for t in STATE.get("api_tokens", []):
+                if not t.get("label"):
+                    t["label"] = t.get("name") or "API Token"
+            return _orig_bb(user)
+        _m.build_bootstrap = _safe_bb
 
     app.router.routes[:] = [
         r for r in app.router.routes
@@ -408,22 +410,24 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         require_user(request)
         query = (q or "").strip().lower()
         items = [
+            {"title": "AI Studio", "desc": "Chytrý asistent a RAG nad soubory", "icon": "🤖", "category": "AI", "action": "url", "url": "/ai"},
             {"title": "P2P WebRTC Remote Desktop (30-60 FPS)", "desc": "Přímé PC ↔ Prohlížeč spojení bez bandwidthu přes server", "icon": "⚡", "category": "Remote", "action": "url", "url": "/rtc-pc"},
-            {"title": "Moje PC (WS Fallback & WoL)", "desc": "Disky, PowerShell, Správce úloh a Wake-on-LAN", "icon": "🖥️", "category": "PC", "action": "url", "url": "/my-pc"},
-            {"title": "Core & BYOS (1-Klik Párování & Pooly)", "desc": "Připoj vlastní PC 6místným kódem nebo vlastní HF/S3 úložiště", "icon": "🔗", "category": "Core", "action": "url", "url": "/byos"},
-            {"title": "Edge Tunely & Zero-Trust Mesh VPN", "desc": "Vystav lokální služby přes HTTPS bez veřejné IP", "icon": "🌐", "category": "Síť", "action": "url", "url": "/tunnels"},
-            {"title": "Time Machine (WORM Zálohy)", "desc": "Anti-Ransomware časové snímky Windows složek i Cloudu", "icon": "⏳", "category": "Zálohy", "action": "url", "url": "/timemachine"},
-            {"title": "VaultSwarm (P2P Roj)", "desc": "Šifrované shardy na discích přátel", "icon": "🌐", "category": "Storage", "action": "url", "url": "/swarm"},
-            {"title": "1-Click Docker App Store", "desc": "Nasazení služeb na vlastním uzlu", "icon": "📦", "category": "Apps", "action": "url", "url": "/apps"},
-            {"title": "Security Shield (A+)", "desc": "WAF, Audit & Ochrana", "icon": "🛡️", "category": "Bezpečnost", "action": "url", "url": "/security"},
+            {"title": "Server Factory (UniFi Fleet Control)", "desc": "Autonomní expedice nových klientských uzlů", "icon": "🏭", "category": "Fleet", "action": "url", "url": "/factory"},
+            {"title": "Self-Healing & Diagnostika", "desc": "Samoopravný strážce a Windows WebDAV opravy", "icon": "🛡️", "category": "System", "action": "url", "url": "/diagnostics"},
+            {"title": "VaultPass Trezor hesel", "desc": "AES-256-GCM šifrovaná hesla a dědictví", "icon": "🔐", "category": "Bezpečnost", "action": "url", "url": "/pass"},
+            {"title": "VaultCommerce 2.0 (E-Shop)", "desc": "Prodej ze složky VFS s 0 % provize", "icon": "🏪", "category": "Byznys", "action": "url", "url": "/shop"},
             {"title": "Stáhnout Windows .EXE Agent", "desc": "Virtuální disk V:\\ a PC Agent", "icon": "💻", "category": "Stažení", "action": "url", "url": "/api/agent/download-exe"},
         ]
-        res = [it for it in items if not query or query in it["title"].lower() or query in it["desc"].lower()]
+        res = []
+        for it in items:
+            if not query or query in it["title"].lower() or query in it["desc"].lower():
+                res.append(it)
         for f in STATE.get("files", []):
             if f.get("trashed"):
                 continue
             if not query or query in f["name"].lower():
-                res.append({"title": f["name"], "desc": f.get("type") == "folder" ? "Složka ve VFS" : f"{f.get('size_bytes',0)} B", "icon": "📄", "category": "VFS", "action": "url", "url": f"/api/files/raw/{f['id']}"})
+                desc_str = "Složka ve VFS" if f.get("type") == "folder" else f"{f.get('size_bytes', 0)} B"
+                res.append({"title": f["name"], "desc": desc_str, "icon": "📄", "category": "VFS", "action": "url", "url": f"/api/files/raw/{f['id']}"})
         return {"ok": True, "items": res[:15]}
 
     app.include_router(router)
