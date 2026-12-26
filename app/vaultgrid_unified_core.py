@@ -245,11 +245,11 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
         <div class="vg-v3-nav">
+          <a class="vg-v3-nav-item" href="/bio-admin">🔗 VaultBio</a>
           <a class="vg-v3-nav-item" href="/swarm">🌐 VaultSwarm</a>
           <a class="vg-v3-nav-item" href="/pass">🔐 VaultPass</a>
           <a class="vg-v3-nav-item" href="/split">💸 VaultSplit</a>
           <a class="vg-v3-nav-item" href="/continuity">⚡ Continuity</a>
-          <a class="vg-v3-nav-item" href="/sos">🆘 SOS</a>
           <a class="vg-v3-nav-item" href="/gaming">🎮 Gaming</a>
           <a class="vg-v3-nav-item" href="/shop">🏪 E-Shop 2.0</a>
           <a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
@@ -289,35 +289,35 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
             </div>
             <div class="vg-prod-card">
               <div>
-                <span class="pill pill-accent">TREZOR & FINANCE</span>
-                <h3 style="margin:8px 0 4px;">🔐 VaultPass & 💸 VaultSplit</h3>
-                <div style="font-size:12.5px; color:#94a3b8;">AES-256 trezor hesel s dědictvím, rozpočítání účtů s partou + QR a hlídač záruk.</div>
+                <span class="pill pill-accent">BYZNYS & VIZITKY</span>
+                <h3 style="margin:8px 0 4px;">🔗 VaultBio & 🏪 E-Shop 2.0</h3>
+                <div style="font-size:12.5px; color:#94a3b8;">Osobní bio stránka s rezervací termínů a E-Shop ze VFS s 0% provizí a QR.</div>
               </div>
               <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <a class="btn btn-sm btn-primary" href="/pass">VaultPass</a>
-                <a class="btn btn-sm" href="/split">💸 VaultSplit & Záruky</a>
+                <a class="btn btn-sm btn-primary" href="/bio-admin">🔗 Nastavit VaultBio</a>
+                <a class="btn btn-sm" href="/shop">🏪 E-Shop 2.0</a>
               </div>
             </div>
             <div class="vg-prod-card">
               <div>
-                <span class="pill pill-ok">0 % PROVIZE • QR PLATBY</span>
-                <h3 style="margin:8px 0 4px;">🏪 VaultCommerce 2.0</h3>
-                <div style="font-size:12.5px; color:#94a3b8;">Vytvoř E-Shop ze složky VFS s českým bankovním QR kódem a fakturami.</div>
+                <span class="pill pill-ok">TREZOR & FINANCE</span>
+                <h3 style="margin:8px 0 4px;">🔐 VaultPass & 💸 VaultSplit</h3>
+                <div style="font-size:12.5px; color:#94a3b8;">AES-256 trezor hesel s dědictvím, rozpočítání účtů s partou + QR a hlídač záruk.</div>
               </div>
               <div style="display:flex; gap:6px;">
-                <a class="btn btn-sm btn-primary" href="/shop">Spustit E-Shop 2.0</a>
-                <a class="btn btn-sm" href="/gaming">🎮 Cloud Gaming</a>
+                <a class="btn btn-sm btn-primary" href="/pass">VaultPass</a>
+                <a class="btn btn-sm" href="/split">💸 VaultSplit</a>
               </div>
             </div>
           </div>
 
           <div class="vg-app-grid">
+            <a class="vg-app-tile" href="/bio-admin"><strong>🔗 VaultBio</strong><span style="font-size:11.5px;color:#94a3b8;">Linktree & Rezervace</span></a>
             <a class="vg-app-tile" href="/swarm"><strong>🌐 VaultSwarm</strong><span style="font-size:11.5px;color:#94a3b8;">Cloud Přátel 0 Kč</span></a>
             <a class="vg-app-tile" href="/split"><strong>💸 VaultSplit</strong><span style="font-size:11.5px;color:#94a3b8;">Účty s QR & Záruky</span></a>
             <a class="vg-app-tile" href="/pass"><strong>🔐 VaultPass</strong><span style="font-size:11.5px;color:#94a3b8;">Trezor hesel & Dědictví</span></a>
             <a class="vg-app-tile" href="/continuity"><strong>⚡ Continuity</strong><span style="font-size:11.5px;color:#94a3b8;">Mobil ↔ PC Schránka</span></a>
-            <a class="vg-app-tile" href="/sos"><strong>🆘 SOS Pomoc</strong><span style="font-size:11.5px;color:#94a3b8;">Podpora jedním odkazem</span></a>
-            <a class="vg-app-tile" href="/cinema"><strong>🎬 Cinema PRO & VR</strong><span style="font-size:11.5px;color:#94a3b8;">Watch Party & 3D Sál</span></a>
+            <a class="vg-app-tile" href="/gaming"><strong>🎮 Cloud Gaming</strong><span style="font-size:11.5px;color:#94a3b8;">Hraní z mobilu</span></a>
           </div>
 
           <div class="kpi-grid">
@@ -474,7 +474,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
   <div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
     <div id="vg-omnibar-box">
-      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, funkce, VaultSwarm, VaultPass..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
+      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, funkce, VaultBio, VaultSwarm..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
       <div class="vg-omni-results" id="vg-omni-results"></div>
     </div>
   </div>
@@ -489,12 +489,12 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         id: 'home', icon: '🏠', label: 'Přehled & Produkty',
         tabs: [
           { type: 'view', target: 'dashboard', label: '🚀 Launchpad & Přehled' },
+          { type: 'link', href: '/bio-admin', label: '🔗 VaultBio & Rezervace' },
           { type: 'link', href: '/swarm', label: '🌐 VaultSwarm (Cloud přátel)' },
           { type: 'link', href: '/split', label: '💸 VaultSplit & Záruky' },
           { type: 'link', href: '/pass', label: '🔐 VaultPass (Hesla)' },
           { type: 'link', href: '/continuity', label: '⚡ Continuity (Mobil↔PC)' },
-          { type: 'link', href: '/sos', label: '🆘 SOS Pomoc' },
-          { type: 'link', href: '/gaming', label: '🎮 Cloud Gaming' }
+          { type: 'link', href: '/sos', label: '🆘 SOS Pomoc' }
         ]
       },
       {
@@ -521,12 +521,12 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       {
         id: 'media', icon: '🍿', label: 'Kino, Web & Byznys',
         tabs: [
+          { type: 'link', href: '/bio-admin', label: '🔗 VaultBio & Rezervace' },
           { type: 'link', href: '/split', label: '💸 VaultSplit & Záruky' },
           { type: 'link', href: '/shop', label: '🏪 E-Shop 2.0 (QR 0%)' },
           { type: 'link', href: '/cinema', label: '🎬 Cinema PRO & 3D VR' },
           { type: 'view', target: 'studio', label: 'Code Studio & Weby' },
           { type: 'link', href: '/tv', label: '📺 Smart TV Režim' },
-          { type: 'link', href: '/photos', label: '📸 Mobilní Fotky' },
           { type: 'link', href: '/meet', label: '🎥 Meet' }
         ]
       },
@@ -770,6 +770,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         query = (q or "").strip().lower()
         items = []
         default_actions = [
+            {"title": "VaultBio & Rezervace (Linktree + Calendly)", "desc": "Osobní vizitka /u/... a kalendář termínů zdarma", "icon": "🔗", "category": "Byznys", "action": "url", "url": "/bio-admin"},
             {"title": "VaultSwarm (Decentralizovaný Cloud Přátel)", "desc": "Šifrované rozdělení souborů na disky přátel za 0 Kč", "icon": "🌐", "category": "Cloud", "action": "url", "url": "/swarm"},
             {"title": "Hardware Hub (Arduino Uno, Servo, RGB & Tlačítko)", "desc": "Ovládání Serva, RGB LEDky a tlačítka z webu i mobilu", "icon": "🤖", "category": "Hardware", "action": "url", "url": "/hardware"},
             {"title": "VaultSplit & Hlídač Záruk (QR vyrovnání)", "desc": "Rozpočítání účtů s přáteli + QR platby + hlídač záruk", "icon": "💸", "category": "Finance", "action": "url", "url": "/split"},
