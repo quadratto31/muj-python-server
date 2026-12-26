@@ -1,0 +1,23 @@
+{$VG_DOMAIN::80} {
+	encode zstd gzip
+
+	request_body {
+		max_size 50GB
+	}
+
+	header {
+		X-Content-Type-Options "nosniff"
+		X-Frame-Options "SAMEORIGIN"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	reverse_proxy vaultgrid:8000 {
+		flush_interval -1
+		transport http {
+			read_timeout 10m
+			write_timeout 10m
+			dial_timeout 15s
+		}
+	}
+}
