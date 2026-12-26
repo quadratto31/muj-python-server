@@ -245,12 +245,12 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           </div>
         </div>
         <div class="vg-v3-nav">
+          <a class="vg-v3-nav-item" href="/timemachine">⏳ Time Machine</a>
           <a class="vg-v3-nav-item" href="/bio-admin">🔗 VaultBio</a>
           <a class="vg-v3-nav-item" href="/swarm">🌐 VaultSwarm</a>
           <a class="vg-v3-nav-item" href="/pass">🔐 VaultPass</a>
           <a class="vg-v3-nav-item" href="/split">💸 VaultSplit</a>
           <a class="vg-v3-nav-item" href="/continuity">⚡ Continuity</a>
-          <a class="vg-v3-nav-item" href="/gaming">🎮 Gaming</a>
           <a class="vg-v3-nav-item" href="/shop">🏪 E-Shop 2.0</a>
           <a class="vg-v3-nav-item" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
         </div>
@@ -278,13 +278,13 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           <div class="vg-prod-suite">
             <div class="vg-prod-card hi">
               <div>
-                <span class="pill pill-ok">CLOUD PŘÁTEL ZA 0 KČ</span>
-                <h3 style="margin:8px 0 4px;">🌐 VaultSwarm & Cloud</h3>
-                <div style="font-size:12.5px; color:#94a3b8;">Šifrované ukládání na disky přátel v kruhu nebo vlastní BYOS disk pooly.</div>
+                <span class="pill pill-ok">CLOUD & ANTI-RANSOMWARE</span>
+                <h3 style="margin:8px 0 4px;">⏳ Time Machine & 🌐 Swarm</h3>
+                <div style="font-size:12.5px; color:#94a3b8;">WORM časové snímky Windows složek i Cloudu a šifrovaný cloud přátel za 0 Kč.</div>
               </div>
               <div style="display:flex; gap:6px;">
-                <a class="btn btn-sm btn-primary" href="/swarm">Otevřít VaultSwarm</a>
-                <button class="btn btn-sm" onclick="goView('files')">Správce VFS</button>
+                <a class="btn btn-sm btn-primary" href="/timemachine">⏳ Time Machine</a>
+                <a class="btn btn-sm" href="/swarm">🌐 VaultSwarm</a>
               </div>
             </div>
             <div class="vg-prod-card">
@@ -312,12 +312,12 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
           </div>
 
           <div class="vg-app-grid">
+            <a class="vg-app-tile" href="/timemachine"><strong>⏳ Time Machine</strong><span style="font-size:11.5px;color:#94a3b8;">WORM Zálohy PC</span></a>
             <a class="vg-app-tile" href="/bio-admin"><strong>🔗 VaultBio</strong><span style="font-size:11.5px;color:#94a3b8;">Linktree & Rezervace</span></a>
             <a class="vg-app-tile" href="/swarm"><strong>🌐 VaultSwarm</strong><span style="font-size:11.5px;color:#94a3b8;">Cloud Přátel 0 Kč</span></a>
             <a class="vg-app-tile" href="/split"><strong>💸 VaultSplit</strong><span style="font-size:11.5px;color:#94a3b8;">Účty s QR & Záruky</span></a>
             <a class="vg-app-tile" href="/pass"><strong>🔐 VaultPass</strong><span style="font-size:11.5px;color:#94a3b8;">Trezor hesel & Dědictví</span></a>
             <a class="vg-app-tile" href="/continuity"><strong>⚡ Continuity</strong><span style="font-size:11.5px;color:#94a3b8;">Mobil ↔ PC Schránka</span></a>
-            <a class="vg-app-tile" href="/gaming"><strong>🎮 Cloud Gaming</strong><span style="font-size:11.5px;color:#94a3b8;">Hraní z mobilu</span></a>
           </div>
 
           <div class="kpi-grid">
@@ -474,7 +474,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
 
   <div id="vg-omnibar-overlay" onclick="if(event.target===this) closeOmnibar()">
     <div id="vg-omnibar-box">
-      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, funkce, VaultBio, VaultSwarm..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
+      <input class="vg-omni-input" id="vg-omni-input" placeholder="Hledat soubory, funkce, Time Machine, VaultBio..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
       <div class="vg-omni-results" id="vg-omni-results"></div>
     </div>
   </div>
@@ -489,18 +489,19 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
         id: 'home', icon: '🏠', label: 'Přehled & Produkty',
         tabs: [
           { type: 'view', target: 'dashboard', label: '🚀 Launchpad & Přehled' },
+          { type: 'link', href: '/timemachine', label: '⏳ Time Machine' },
           { type: 'link', href: '/bio-admin', label: '🔗 VaultBio & Rezervace' },
-          { type: 'link', href: '/swarm', label: '🌐 VaultSwarm (Cloud přátel)' },
-          { type: 'link', href: '/split', label: '💸 VaultSplit & Záruky' },
-          { type: 'link', href: '/pass', label: '🔐 VaultPass (Hesla)' },
-          { type: 'link', href: '/continuity', label: '⚡ Continuity (Mobil↔PC)' },
-          { type: 'link', href: '/sos', label: '🆘 SOS Pomoc' }
+          { type: 'link', href: '/swarm', label: '🌐 VaultSwarm' },
+          { type: 'link', href: '/split', label: '💸 VaultSplit' },
+          { type: 'link', href: '/pass', label: '🔐 VaultPass' },
+          { type: 'link', href: '/continuity', label: '⚡ Continuity' }
         ]
       },
       {
         id: 'files', icon: '📁', label: 'VaultGrid Cloud',
         tabs: [
           { type: 'view', target: 'files', label: 'Správce souborů (VFS)' },
+          { type: 'link', href: '/timemachine', label: '⏳ Time Machine (WORM)' },
           { type: 'link', href: '/swarm', label: '🌐 VaultSwarm (P2P Roj)' },
           { type: 'link', href: '/byos', label: '💾 Vlastní Disky (BYOS)' },
           { type: 'view', target: 'trash', label: 'Koš' }
@@ -509,7 +510,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       {
         id: 'pc', icon: '🖥️', label: 'VaultGrid Core & PC',
         tabs: [
-          { type: 'link', href: '/hardware', label: '🤖 Arduino Uno Hardware' },
+          { type: 'link', href: '/timemachine', label: '⏳ Zálohy Windows PC' },
           { type: 'link', href: '/gaming', label: '🎮 Cloud Gaming' },
           { type: 'link', href: '/continuity', label: '⚡ Universal Continuity' },
           { type: 'link', href: '/sos', label: '🆘 SOS Vzdálená Pomoc' },
@@ -533,6 +534,7 @@ WORKSTATION_V3_HTML = r"""<!DOCTYPE html>
       {
         id: 'sys', icon: '🛡️', label: 'Bezpečnost & Systém',
         tabs: [
+          { type: 'link', href: '/timemachine', label: '⏳ Time Machine (Anti-Ransomware)' },
           { type: 'link', href: '/pass', label: '🔐 VaultPass (Trezor hesel)' },
           { type: 'link', href: '/security', label: '🛡️ Security Shield (A+)' },
           { type: 'view', target: 'fleet', label: '🌐 UniFi Fleet Control' },
@@ -770,6 +772,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         query = (q or "").strip().lower()
         items = []
         default_actions = [
+            {"title": "Time Machine (Anti-Ransomware WORM Zálohy)", "desc": "Časové snímky složek Windows PC i celého VFS Cloudu", "icon": "⏳", "category": "Bezpečnost", "action": "url", "url": "/timemachine"},
             {"title": "VaultBio & Rezervace (Linktree + Calendly)", "desc": "Osobní vizitka /u/... a kalendář termínů zdarma", "icon": "🔗", "category": "Byznys", "action": "url", "url": "/bio-admin"},
             {"title": "VaultSwarm (Decentralizovaný Cloud Přátel)", "desc": "Šifrované rozdělení souborů na disky přátel za 0 Kč", "icon": "🌐", "category": "Cloud", "action": "url", "url": "/swarm"},
             {"title": "Hardware Hub (Arduino Uno, Servo, RGB & Tlačítko)", "desc": "Ovládání Serva, RGB LEDky a tlačítka z webu i mobilu", "icon": "🤖", "category": "Hardware", "action": "url", "url": "/hardware"},
