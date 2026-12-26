@@ -1,0 +1,123 @@
+services:
+  vaultgrid:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: vaultgrid-core
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      - NODE_ID=${NODE_ID:-master}
+      - INSTANCE_NAME=${INSTANCE_NAME:-VaultGrid OS}
+      - ADMIN_USER=${ADMIN_USER:-admin}
+      - ADMIN_PASS=${ADMIN_PASS:-changeme-now}
+      - FLEET_SYNC_TOKEN=${FLEET_SYNC_TOKEN}
+      - PUBLIC_URL=${PUBLIC_URL:-http://localhost}
+      - SUPABASE_URL=${SUPABASE_URL:-}
+      - SUPABASE_KEY=${SUPABASE_KEY:-}
+      - HF_TOKEN=${HF_TOKEN:-}
+      - HF_REPO_ID=${HF_REPO_ID:-}
+      - DATABASE_URL=postgresql://${POSTGRES_USER:-vaultgrid}:${POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-vaultgrid}
+      - REDIS_URL=redis://redis:6379/0
+      - TURN_URL=${TURN_URL:-}
+      - TURN_USER=${TURN_USER:-}
+      - TURN_PASS=${TURN_PASS:-}
+    volumes:
+      - vaultgrid_data:/data
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - vg_internal
+    expose:
+      - "8000"
+
+  postgres:
+    image: postgres:16-alpine
+    container_name: vaultgrid-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-vaultgrid}
+      POSTGRES_USER: ${POSTGRES_USER:-vaultgrid}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-vaultgrid} -d ${POSTGRES_DB:-vaultgrid}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - vg_internal
+
+  redis:
+    image: redis:7-alpine
+    container_name: vaultgrid-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes"]
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - vg_internal
+
+  caddy:
+    image: caddy:2-alpine
+    container_name: vaultgrid-caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      - VG_DOMAIN=${VG_DOMAIN:-:80}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - vaultgrid
+    networks:
+      - vg_internal
+
+  coturn:
+    image: coturn/coturn:latest
+    container_name: vaultgrid-coturn
+    restart: unless-stopped
+    profiles:
+      - turn
+    ports:
+      - "3478:3478/tcp"
+      - "3478:3478/udp"
+      - "5349:5349/tcp"
+      - "49152-49200:49152-49200/udp"
+    command:
+      - "-n"
+      - "--log-file=stdout"
+      - "--realm=${VG_DOMAIN:-vaultgrid.local}"
+      - "--fingerprint"
+      - "--lt-cred-mech"
+      - "--user=${TURN_USER:-vaultgrid}:${TURN_PASS:-changeme-turn}"
+      - "--min-port=49152"
+      - "--max-port=49200"
+      - "--no-multicast-peers"
+    networks:
+      - vg_internal
+
+volumes:
+  vaultgrid_data:
+  postgres_data:
+  redis_data:
+  caddy_data:
+  caddy_config:
+
+networks:
+  vg_internal:
+    driver: bridge
