@@ -724,6 +724,9 @@ def _hydrate_state(data: Dict[str, Any]) -> Dict[str, Any]:
     ):
         data.setdefault(k, v)
     return data
+      for t in data.get("api_tokens", []):
+        if "label" not in t:
+            t["label"] = t.get("name", "API Token")
 
 
 def load_state() -> Dict[str, Any]:
