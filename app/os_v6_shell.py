@@ -181,6 +181,8 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
       { cat: 'Cloud, Data & Produktivita', icon: '🧰', t: 'Dev Toolkit (8v1)', d: 'JSON, SHA-256, Base64, Hesla', type: 'app', target: 'toolkit', art: 'gold' },
       { cat: 'Cloud, Data & Produktivita', icon: '📸', t: 'Mobilní Fotky Mesh', d: 'SHA-256 deduplikace & účtenky', type: 'frame', target: '/photos', art: 'purple' },
       { cat: 'Cloud, Data & Produktivita', icon: '📱', t: 'VaultGrid Pocket PWA', d: 'Mobilní verze pro telefon', type: 'frame', target: '/pocket', art: 'blue' },
+      { cat: 'Cloud, Data & Produktivita', icon: '🧩', t: 'Mega Apps Suite (16 v 1)', d: 'Kalkulačka, Pomodoro, Excel, Whiteboard, Faktury, Rozpočet', type: 'frame', target: '/mega-apps', art: 'green' },
+
 
       // 2. PC, REMOTE, HARDWARE & SÍŤ
       { cat: 'PC, Remote, Hardware & Síť', icon: '⚡', t: 'P2P WebRTC Desktop', d: 'Přímé spojení 60 FPS bez serveru', type: 'frame', target: '/rtc-pc', art: 'blue' },
@@ -227,9 +229,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
       { cat: 'Bezpečnost, Systém & Stažení', icon: '📖', t: 'Centrum návodů', d: 'Dokumentace pro uživatele', type: 'frame', target: '/guides', art: 'blue' },
       { cat: 'Bezpečnost, Systém & Stažení', icon: '⬇️', t: 'Windows 11 Setup (.EXE)', d: 'Virtuální disk V:\\ & PC Agent', type: 'ext', target: '/api/agent/download-exe', art: 'blue' },
       { cat: 'Bezpečnost, Systém & Stažení', icon: '📱', t: 'Android & TV (.APK)', d: 'Mobilní & televizní aplikace', type: 'ext', target: '/api/agent/download-apk', art: 'green' },
-      { cat: 'Cloud, Data & Produktivita', icon: '🧩', t: 'Mega Apps Suite (16 v 1)', d: 'Kalkulačka, Pomodoro, Excel, Whiteboard, Faktury, Rozpočet', type: 'frame', target: '/mega-apps', art: 'green' },
-    ];
-
+      
     function launchProduct(p) {
       if (p.type === 'app') openApp(p.target);
       else if (p.type === 'frame') openFrameApp(p.target, p.t);
