@@ -181,7 +181,6 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
       { cat: 'Cloud, Data & Produktivita', icon: '🧰', t: 'Dev Toolkit (8v1)', d: 'JSON, SHA-256, Base64, Hesla', type: 'app', target: 'toolkit', art: 'gold' },
       { cat: 'Cloud, Data & Produktivita', icon: '📸', t: 'Mobilní Fotky Mesh', d: 'SHA-256 deduplikace & účtenky', type: 'frame', target: '/photos', art: 'purple' },
       { cat: 'Cloud, Data & Produktivita', icon: '📱', t: 'VaultGrid Pocket PWA', d: 'Mobilní verze pro telefon', type: 'frame', target: '/pocket', art: 'blue' },
-      { cat: 'Cloud, Data & Produktivita', icon: '🧩', t: 'Mega Apps Suite (16 v 1)', d: 'Kalkulačka, Pomodoro, Excel, Whiteboard, Faktury, Rozpočet', type: 'frame', target: '/mega-apps', art: 'green' },
 
 
       // 2. PC, REMOTE, HARDWARE & SÍŤ
