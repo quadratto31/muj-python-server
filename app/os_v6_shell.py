@@ -227,6 +227,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
       { cat: 'Bezpečnost, Systém & Stažení', icon: '📖', t: 'Centrum návodů', d: 'Dokumentace pro uživatele', type: 'frame', target: '/guides', art: 'blue' },
       { cat: 'Bezpečnost, Systém & Stažení', icon: '⬇️', t: 'Windows 11 Setup (.EXE)', d: 'Virtuální disk V:\\ & PC Agent', type: 'ext', target: '/api/agent/download-exe', art: 'blue' },
       { cat: 'Bezpečnost, Systém & Stažení', icon: '📱', t: 'Android & TV (.APK)', d: 'Mobilní & televizní aplikace', type: 'ext', target: '/api/agent/download-apk', art: 'green' },
+      { cat: 'Cloud, Data & Produktivita', icon: '🧩', t: 'Mega Apps Suite (16 v 1)', d: 'Kalkulačka, Pomodoro, Excel, Whiteboard, Faktury, Rozpočet', type: 'frame', target: '/mega-apps', art: 'green' },
     ];
 
     function launchProduct(p) {
