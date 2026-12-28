@@ -4,30 +4,28 @@ import json
 import uuid
 import html
 import time
-import inspect
 import traceback
-import urllib.parse
 from typing import Dict, Any
-from fastapi import APIRouter, Request, Response, HTTPException
-from fastapi.responses import HTMLResponse, PlainTextResponse
+from fastapi import APIRouter, Request
+from fastapi.responses import HTMLResponse
 
 from app.ultra_ui_styles import ULTRA_CSS
 from app.ultra_ui_app import ULTRA_CORE_VIEWS_HTML, ULTRA_CORE_JS
 from app.ultra_ui_workspace import ULTRA_WORKSPACE_VIEWS_HTML, ULTRA_WORKSPACE_JS
 
 ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
-<html lang="cs" data-theme="obsidian">
+<html lang="cs" data-theme="__THEME__">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <link rel="manifest" href="/manifest.json">
-  <title>__BRAND_MAIN__ — VaultGrid OS v4.0 Ultra</title>
+  <title>__BRAND_MAIN__ — VaultGrid OS v5.0 Loxone × Netflix Ultra</title>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
   <style>__ULTRA_CSS__</style>
 </head>
 <body onclick="closeAllPopups()">
   <div class="vg-shell">
-    <!-- SIDEBAR -->
+    <!-- LEVÝ SIDEBAR -->
     <aside class="vg-sidebar" id="vg-sidebar">
       <div>
         <div class="vg-brand-row">
@@ -38,13 +36,13 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
               <span style="font-size:11px; color:var(--text-dim);">__EDITION__</span>
             </div>
           </div>
-          <span class="pill accent mono" style="font-size:10px;">__NODE_ID__</span>
+          <span class="vg-pill accent mono" style="font-size:10px;">__NODE_ID__</span>
         </div>
 
         <nav class="vg-nav-group">
-          <div class="vg-nav-lbl">Správa systému</div>
+          <div class="vg-nav-lbl">Ovládací centrum</div>
           <div class="vg-nav-item active" id="nav-dashboard" onclick="goView('dashboard')">
-            <span class="vg-nav-left"><span>⚡</span><span>Přehled & Telemetrie</span></span>
+            <span class="vg-nav-left"><span>🎛️</span><span>Loxone × Netflix Hub</span></span>
             <span class="vg-kbd">G D</span>
           </div>
           <div class="vg-nav-item" id="nav-files" onclick="goView('files')">
@@ -62,8 +60,12 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
           <div class="vg-nav-item" id="nav-users" onclick="goView('users')">
             <span class="vg-nav-left"><span>👥</span><span>Uživatelé & Tokeny</span></span>
           </div>
+          <div class="vg-nav-item" id="nav-fleet" onclick="goView('fleet')">
+            <span class="vg-nav-left"><span>🌐</span><span>UniFi Fleet NOC</span></span>
+          </div>
           <div class="vg-nav-item" id="nav-trash" onclick="goView('trash')">
             <span class="vg-nav-left"><span>🗑️</span><span>Koš</span></span>
+            <span class="vg-pill" id="sb-trash-cnt" style="font-size:10px;">0</span>
           </div>
           <div class="vg-nav-item" id="nav-settings" onclick="goView('settings')">
             <span class="vg-nav-left"><span>⚙️</span><span>Nastavení & Témata</span></span>
@@ -71,17 +73,19 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
         </nav>
 
         <nav class="vg-nav-group">
-          <div class="vg-nav-lbl">Moduly & Aplikace</div>
-          <a class="vg-nav-item" href="/ai"><span class="vg-nav-left"><span>🤖</span><span>AI Studio</span></span></a>
-          <a class="vg-nav-item" href="/rtc-pc"><span class="vg-nav-left"><span>⚡</span><span>P2P WebRTC Desktop</span></span></a>
+          <div class="vg-nav-lbl">Moduly & Systém</div>
+          <a class="vg-nav-item" href="/rtc-pc"><span class="vg-nav-left"><span>⚡</span><span>P2P WebRTC (60 FPS)</span></span><span class="vg-pill ok" style="font-size:9px;">P2P</span></a>
           <a class="vg-nav-item" href="/delta"><span class="vg-nav-left"><span>📦</span><span>4MB Delta Sync</span></span></a>
-          <a class="vg-nav-item" href="/my-pc"><span class="vg-nav-left"><span>🖥️</span><span>Moje PC (TeamViewer)</span></span></a>
+          <a class="vg-nav-item" href="/my-pc"><span class="vg-nav-left"><span>🖥️</span><span>Moje PC & WoL</span></span></a>
           <a class="vg-nav-item" href="/byos"><span class="vg-nav-left"><span>🔗</span><span>Core & BYOS Pooly</span></span></a>
+          <a class="vg-nav-item" href="/tunnels"><span class="vg-nav-left"><span>🌐</span><span>Edge Tunely</span></span></a>
+          <a class="vg-nav-item" href="/timemachine"><span class="vg-nav-left"><span>⏳</span><span>WORM Time Machine</span></span></a>
+          <a class="vg-nav-item" href="/ai"><span class="vg-nav-left"><span>🤖</span><span>AI Studio</span></span></a>
           <a class="vg-nav-item" href="/shop"><span class="vg-nav-left"><span>🏪</span><span>E-Shop 2.0 (QR 0%)</span></span></a>
           <a class="vg-nav-item" href="/pass"><span class="vg-nav-left"><span>🔐</span><span>VaultPass Trezor</span></span></a>
-          <a class="vg-nav-item" href="/split"><span class="vg-nav-left"><span>💸</span><span>VaultSplit & Záruky</span></span></a>
+          <a class="vg-nav-item" href="/cinema"><span class="vg-nav-left"><span>🍿</span><span>Cinema PRO & VR</span></span></a>
           <a class="vg-nav-item" href="/factory"><span class="vg-nav-left"><span>🏭</span><span>Server Factory</span></span></a>
-          <a class="vg-nav-item" href="/diagnostics"><span class="vg-nav-left"><span>🛡️</span><span>Self-Healing Strážce</span></span></a>
+          <a class="vg-nav-item" href="/diagnostics"><span class="vg-nav-left"><span>🩺</span><span>Self-Healing Strážce</span></span></a>
         </nav>
       </div>
 
@@ -93,7 +97,7 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
           </div>
           <div class="vg-meter"><div class="vg-meter-bar" id="sb-meter" style="width:3%;"></div></div>
           <div style="display:flex; justify-content:space-between; font-size:10.5px; color:var(--text-dim);">
-            <span>DB: <strong style="color:var(--ok);">SQLITE WAL</strong></span>
+            <span>DB: <strong style="color:var(--loxone);">SQLITE WAL</strong></span>
             <span>Uživatel: <strong id="sb-user-lbl" style="color:var(--text);">admin</strong></span>
           </div>
         </div>
@@ -101,23 +105,24 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
       </div>
     </aside>
 
-    <!-- MAIN -->
+    <!-- HLAVNÍ PANEL -->
     <div class="vg-main">
       <header class="vg-topbar">
         <div style="display:flex; align-items:center; gap:10px;">
           <button class="vg-btn vg-btn-sm" style="display:none;" id="btn-mobile-nav" onclick="event.stopPropagation(); toggleMobileNav()">☰</button>
           <div class="vg-omni-trigger" onclick="openOmnibar()">
-            <span>🔍 Hledat soubory a akce...</span>
+            <span>🔍 Hledat soubory a funkce...</span>
             <span class="vg-kbd" style="margin-left:auto;">Ctrl+K</span>
           </div>
         </div>
 
         <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-          <a class="vg-btn vg-btn-sm" href="/ai" style="color:#38bdf8;">🤖 AI Studio</a>
-          <a class="vg-btn vg-btn-sm" href="/rtc-pc">⚡ WebRTC</a>
+          <a class="vg-btn vg-btn-sm" href="/rtc-pc" style="color:var(--accent);">⚡ WebRTC</a>
+          <a class="vg-btn vg-btn-sm" href="/ai">🤖 AI</a>
+          <a class="vg-btn vg-btn-sm" href="/cinema">🍿 Kino</a>
           <a class="vg-btn vg-btn-sm" href="/shop">🏪 E-Shop</a>
-          <a class="vg-btn vg-btn-sm" href="/api/agent/download-exe" style="background:#38bdf8; color:#040711; font-weight:700;">⬇️ .EXE</a>
-          <button class="vg-btn vg-btn-sm" onclick="cycleTheme()" title="Změnit téma vzhledu">🌓</button>
+          <a class="vg-btn vg-btn-sm vg-btn-loxone" href="/api/agent/download-exe">⬇️ .EXE</a>
+          <button class="vg-btn vg-btn-sm" onclick="cycleTheme()" title="Přepnout motiv (Obsidian / Cinema / Light)">🌓</button>
         </div>
       </header>
 
@@ -128,13 +133,14 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
+  <!-- MODALY, KONTEXTOVÉ MENU, OMNIBAR, TOASTY -->
   <div class="vg-modal-bg" id="vg-modal-bg" onclick="if(event.target===this) closeModal()">
     <div class="vg-modal" id="vg-modal-body"></div>
   </div>
   <div class="vg-ctx" id="vg-ctx"></div>
   <div class="vg-omni-bg" id="vg-omni-bg" onclick="if(event.target===this) closeOmnibar()">
     <div class="vg-omni-box">
-      <input class="vg-omni-inp" id="vg-omni-inp" placeholder="Napiš název souboru, funkci, příkaz..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
+      <input class="vg-omni-inp" id="vg-omni-inp" placeholder="Napiš název souboru, funkci nebo příkaz..." oninput="onOmniInput(this.value)" onkeydown="onOmniKey(event)">
       <div class="vg-omni-list" id="vg-omni-list"></div>
     </div>
   </div>
@@ -149,14 +155,14 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
       const box = document.getElementById('vg-toast-stack');
       const d = document.createElement('div');
       d.className = 'vg-toast';
-      d.style.borderColor = isErr ? 'var(--danger)' : 'var(--accent)';
+      d.style.borderColor = isErr ? 'var(--danger)' : 'var(--loxone)';
       d.textContent = (isErr ? '⚠️ ' : '✅ ') + text;
       box.appendChild(d);
       setTimeout(() => { d.remove(); }, 3200);
     }
 
-    function openModal(html) {
-      document.getElementById('vg-modal-body').innerHTML = html;
+    function openModal(innerHtml) {
+      document.getElementById('vg-modal-body').innerHTML = innerHtml;
       document.getElementById('vg-modal-bg').style.display = 'flex';
     }
     function closeModal() {
@@ -196,16 +202,17 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
           if (ACTIVE_VIEW === 'files') renderVfs();
           else if (ACTIVE_VIEW === 'trash') renderTrash();
           else if (ACTIVE_VIEW === 'users') renderUsersAndTokens();
+          else if (ACTIVE_VIEW === 'fleet') renderFleetNoc();
         }
       } catch (e) {}
     }
 
     function cycleTheme() {
       const cur = document.documentElement.getAttribute('data-theme') || 'obsidian';
-      const next = cur === 'obsidian' ? 'carbon' : (cur === 'carbon' ? 'light' : 'obsidian');
+      const next = cur === 'obsidian' ? 'cinema' : (cur === 'cinema' ? 'light' : 'obsidian');
       document.documentElement.setAttribute('data-theme', next);
       localStorage.setItem('vg_theme', next);
-      toast('Téma: ' + next);
+      toast('Motiv: ' + next);
     }
 
     async function logoutNow() {
@@ -264,7 +271,7 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
       if (!it) return;
       closeOmnibar();
       if (it.action === 'url' && it.url) window.location.href = it.url;
-      else if (typeof it.action === 'function') it.action();
+      else if (it.action === 'view' && it.view) goView(it.view);
     }
 
     let gPrefix = false, gTimer = null;
@@ -303,6 +310,10 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
       const savedTheme = localStorage.getItem('vg_theme') || u.theme || 'obsidian';
       document.documentElement.setAttribute('data-theme', savedTheme);
       document.getElementById('sb-user-lbl').textContent = u.username || 'admin';
+      if (window.innerWidth <= 960) {
+        const mb = document.getElementById('btn-mobile-nav');
+        if (mb) mb.style.display = 'inline-flex';
+      }
       goView('dashboard');
       startTelemetryStream();
     }
@@ -317,21 +328,43 @@ ULTRA_SHELL_HTML = r"""<!DOCTYPE html>
 def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
     router = APIRouter()
     STATE = ctx["STATE"]
+    require_user = ctx["require_user"]
     current_user = ctx["current_user"]
 
     import main as _m
-    for t in STATE.get("api_tokens", []):
-        if not t.get("label"):
-            t["label"] = t.get("name") or "API Token"
 
-    if hasattr(_m, "build_bootstrap"):
-        _orig_bb = _m.build_bootstrap
-        def _safe_bb(user):
-            for t in STATE.get("api_tokens", []):
-                if not t.get("label"):
-                    t["label"] = t.get("name") or "API Token"
-            return _orig_bb(user)
-        _m.build_bootstrap = _safe_bb
+    def _bulletproof_build_bootstrap(user):
+        tokens = []
+        for t in STATE.get("api_tokens", []):
+            if not isinstance(t, dict):
+                continue
+            lbl = t.get("label") or t.get("name") or t.get("id") or "Token"
+            tok = str(t.get("token") or "")
+            masked = (tok[:10] + "..." + tok[-4:]) if len(tok) > 14 else "****************"
+            tokens.append({
+                "id": t.get("id", "tok_x"),
+                "label": lbl,
+                "masked": masked,
+                "created_at": t.get("created_at", _m.now_iso()),
+            })
+
+        return {
+            "config": STATE.get("config", {}),
+            "user": {k: v for k, v in user.items() if k not in ("password_hash", "totp_secret")},
+            "supabase_connected": bool(_m.supabase),
+            "hf_connected": bool(_m.hf_api),
+            "hf_repo": _m.HF_STORAGE_POOL[0] if _m.HF_STORAGE_POOL else "default",
+            "storage_used_bytes": sum(int(f.get("size_bytes", 0)) for f in STATE.get("files", []) if f.get("type") == "file" and not f.get("trashed")),
+            "plans": _m.PLANS,
+            "files": [f for f in STATE.get("files", []) if not f.get("trashed")],
+            "storage_pools": [{k: v for k, v in p.items() if k != "token"} for p in STATE.get("storage_pools", [])],
+            "users": [{k: v for k, v in usr.items() if k != "password_hash"} for usr in _m.sb_list_users()],
+            "audit_logs": STATE.get("audit_logs", [])[:40],
+            "fleet_nodes": STATE.get("fleet_nodes", {}),
+            "api_tokens": tokens,
+        }
+
+    _m.build_bootstrap = _bulletproof_build_bootstrap
 
     app.router.routes[:] = [
         r for r in app.router.routes
@@ -348,7 +381,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
 
             user = current_user(request)
             def_name = getattr(_m, "DEFAULT_INSTANCE_NAME", "VaultGrid OS")
-            def_tag = getattr(_m, "DEFAULT_EDITION_TAG", "Core Hardened")
+            def_tag = getattr(_m, "DEFAULT_EDITION_TAG", "Loxone × Netflix Ultra")
             nid = getattr(_m, "NODE_ID", "master")
 
             if not user:
@@ -359,24 +392,23 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>Přihlášení — {html.escape(def_name)}</title>
   <style>
-    body {{ margin:0; min-height:100vh; display:grid; place-items:center; background:#050811; color:#f8fafc; font-family:Inter,system-ui,sans-serif; }}
-    .box {{ width:340px; padding:32px; border-radius:18px; background:rgba(13,18,32,0.92); border:1px solid rgba(255,255,255,0.12); box-shadow:0 30px 70px rgba(0,0,0,0.6); }}
-    .inp {{ width:100%; box-sizing:border-box; padding:11px 13px; border-radius:10px; background:#04060d; border:1px solid rgba(255,255,255,0.16); color:#fff; font-size:13.5px; margin-bottom:12px; outline:none; }}
+    body {{ margin:0; min-height:100vh; display:grid; place-items:center; background:#05070B; background-image:radial-gradient(circle at 20% 20%, rgba(56,189,248,0.16), transparent 45%), radial-gradient(circle at 80% 80%, rgba(105,195,80,0.14), transparent 45%); color:#f8fafc; font-family:Inter,system-ui,sans-serif; }}
+    .box {{ width:360px; padding:34px; border-radius:22px; background:rgba(12,17,28,0.92); border:1px solid rgba(255,255,255,0.12); border-top:1px solid rgba(255,255,255,0.22); backdrop-filter:blur(24px); box-shadow:0 30px 80px rgba(0,0,0,0.7); }}
+    .inp {{ width:100%; box-sizing:border-box; padding:12px 14px; border-radius:11px; background:#04060B; border:1px solid rgba(255,255,255,0.16); color:#fff; font-size:13.5px; margin-bottom:12px; outline:none; }}
     .inp:focus {{ border-color:#38bdf8; }}
-    .btn {{ width:100%; padding:12px; border-radius:10px; border:none; background:linear-gradient(135deg,#38bdf8,#6366f1); color:#fff; font-weight:700; font-size:14px; cursor:pointer; }}
+    .btn {{ width:100%; padding:13px; border-radius:11px; border:none; background:linear-gradient(135deg,#69C350,#10B981); color:#04070B; font-weight:800; font-size:14px; cursor:pointer; }}
   </style>
 </head>
 <body>
   <div class="box">
-    <div style="font-size:32px; text-align:center; margin-bottom:6px;">⚡</div>
-    <h2 style="margin:0 0 4px; text-align:center; font-size:20px;">{html.escape(def_name)}</h2>
-    <div style="font-size:12px; color:#94a3b8; text-align:center; margin-bottom:20px;">{html.escape(def_tag)} ({html.escape(nid)})</div>
+    <div style="width:46px;height:46px;margin:0 auto 12px;border-radius:13px;background:linear-gradient(135deg,#69C350,#38bdf8);display:grid;place-items:center;font-weight:900;color:#04070B;font-size:18px;">VG</div>
+    <h2 style="margin:0 0 4px; text-align:center; font-size:21px;">{html.escape(def_name)}</h2>
+    <div style="font-size:12px; color:#94a3b8; text-align:center; margin-bottom:22px;">{html.escape(def_tag)} ({html.escape(nid)})</div>
     <form onsubmit="event.preventDefault(); fetch('/api/auth/login', {{method:'POST', headers:{{'Content-Type':'application/json'}}, body:JSON.stringify({{username:document.getElementById('u').value, password:document.getElementById('p').value}})}}).then(r=>r.ok ? location.reload() : alert('Neplatné jméno nebo heslo'));">
       <input class="inp" id="u" placeholder="Uživatel (admin)" required>
       <input class="inp" id="p" type="password" placeholder="Heslo" required>
-      <button class="btn" type="submit">Přihlásit se do OS</button>
+      <button class="btn" type="submit">Vstoupit do systému</button>
     </form>
-    <div style="text-align:center; margin-top:16px; font-size:12px; color:#64748b;">VaultGrid OS v4.0 Ultra</div>
   </div>
 </body>
 </html>""")
@@ -401,7 +433,7 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         except Exception:
             trace = traceback.format_exc()
             return HTMLResponse(
-                f"<pre style='color:#ef4444;background:#050811;padding:30px;font-family:monospace;font-size:13px;'><h1>500 Internal Error v Ultra UI</h1>{html.escape(trace)}</pre>",
+                f"<pre style='color:#ef4444;background:#05070B;padding:30px;font-family:monospace;font-size:13px;'><h1>500 Internal Error v Ultra UI</h1>{html.escape(trace)}</pre>",
                 status_code=500,
             )
 
@@ -410,13 +442,23 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         require_user(request)
         query = (q or "").strip().lower()
         items = [
+            {"title": "Loxone × Netflix Hub (Dashboard)", "desc": "Přehled, živé kruhové budíky a řady karet", "icon": "🎛️", "category": "Pohled", "action": "view", "view": "dashboard"},
+            {"title": "VFS Explorer 4.0 (Soubory)", "desc": "Správce souborů a 4MB Delta nahrávání", "icon": "📁", "category": "Pohled", "action": "view", "view": "files"},
+            {"title": "Code & Live Web Studio", "desc": "Editor kódu s živým náhledem", "icon": "💻", "category": "Pohled", "action": "view", "view": "studio"},
+            {"title": "Konzole & Shell", "desc": "Diagnostické příkazy systému", "icon": "⌨️", "category": "Pohled", "action": "view", "view": "terminal"},
             {"title": "AI Studio", "desc": "Chytrý asistent a RAG nad soubory", "icon": "🤖", "category": "AI", "action": "url", "url": "/ai"},
-            {"title": "P2P WebRTC Remote Desktop (30-60 FPS)", "desc": "Přímé PC ↔ Prohlížeč spojení bez bandwidthu přes server", "icon": "⚡", "category": "Remote", "action": "url", "url": "/rtc-pc"},
-            {"title": "Server Factory (UniFi Fleet Control)", "desc": "Autonomní expedice nových klientských uzlů", "icon": "🏭", "category": "Fleet", "action": "url", "url": "/factory"},
-            {"title": "Self-Healing & Diagnostika", "desc": "Samoopravný strážce a Windows WebDAV opravy", "icon": "🛡️", "category": "System", "action": "url", "url": "/diagnostics"},
+            {"title": "P2P WebRTC Remote Desktop (60 FPS)", "desc": "Přímé PC ↔ Prohlížeč spojení", "icon": "⚡", "category": "Remote", "action": "url", "url": "/rtc-pc"},
+            {"title": "4MB Block-Level Delta Sync", "desc": "Deduplikované nahrávání obřích souborů", "icon": "📦", "category": "Storage", "action": "url", "url": "/delta"},
+            {"title": "Moje PC & Wake-on-LAN", "desc": "Disky PC, PowerShell, probuzení po síti", "icon": "🖥️", "category": "PC", "action": "url", "url": "/my-pc"},
+            {"title": "Core & BYOS Pooly", "desc": "1-Klik párování a vlastní disky", "icon": "🔗", "category": "Core", "action": "url", "url": "/byos"},
+            {"title": "Edge HTTPS Tunely", "desc": "Vystavení lokálních služeb bez veřejné IP", "icon": "🌐", "category": "Síť", "action": "url", "url": "/tunnels"},
+            {"title": "WORM Time Machine", "desc": "Anti-Ransomware zálohy složek a cloudu", "icon": "⏳", "category": "Zálohy", "action": "url", "url": "/timemachine"},
             {"title": "VaultPass Trezor hesel", "desc": "AES-256-GCM šifrovaná hesla a dědictví", "icon": "🔐", "category": "Bezpečnost", "action": "url", "url": "/pass"},
             {"title": "VaultCommerce 2.0 (E-Shop)", "desc": "Prodej ze složky VFS s 0 % provize", "icon": "🏪", "category": "Byznys", "action": "url", "url": "/shop"},
-            {"title": "Stáhnout Windows .EXE Agent", "desc": "Virtuální disk V:\\ a PC Agent", "icon": "💻", "category": "Stažení", "action": "url", "url": "/api/agent/download-exe"},
+            {"title": "VaultFlix Cinema PRO & VR", "desc": "Watch Party kino a 3D plátno", "icon": "🍿", "category": "Média", "action": "url", "url": "/cinema"},
+            {"title": "Server Factory", "desc": "Autonomní expedice nových uzlů", "icon": "🏭", "category": "Fleet", "action": "url", "url": "/factory"},
+            {"title": "Self-Healing & Diagnostika", "desc": "Samoopravný strážce a oprava WebDAV", "icon": "🩺", "category": "System", "action": "url", "url": "/diagnostics"},
+            {"title": "Stáhnout Windows .EXE Agent", "desc": "Virtuální disk V:\\ a PC Agent", "icon": "⬇️", "category": "Stažení", "action": "url", "url": "/api/agent/download-exe"},
         ]
         res = []
         for it in items:
