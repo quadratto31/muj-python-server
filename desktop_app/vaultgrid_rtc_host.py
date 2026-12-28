@@ -1,10 +1,6 @@
 #!/usr/bin/env python3
 """
-VaultGrid P2P WebRTC Host (Windows 10/11)
-- Skutečné přímé P2P video (H.264 / VP8, 30–60 FPS) přes aiortc + PyAV + mss
-- Nulový přenos videa přes Render server (pouze 2 KB JSON signalling)
-- 2 oddělené DataChannely: 'move' (rychlá myš) a 'ctrl' (spolehlivé kliky, scroll, klávesy se ScanCode)
-- Automaticky načítá konfiguraci z %LOCALAPPDATA%\VaultGrid\config.json nebo bere argumenty z příkazové řádky
+VaultGrid P2P WebRTC Host (Windows 10/11) - Oprava ICE Candidate parsování
 """
 import os
 import sys
@@ -79,11 +75,11 @@ def _mouse_button(x: float, y: float, btn: int, down: bool) -> None:
         return
     _move_mouse_norm(x, y)
     u32 = ctypes.windll.user32
-    if btn == 2:  # Right
+    if btn == 2:
         flag = 0x0008 if down else 0x0010
-    elif btn == 1:  # Middle
+    elif btn == 1:
         flag = 0x0020 if down else 0x0040
-    else:  # Left
+    else:
         flag = 0x0002 if down else 0x0004
     u32.mouse_event(flag, 0, 0, 0, 0)
 
@@ -269,7 +265,7 @@ async def run_host(server_url: str, api_token: str, pc_name: str, fps: int, max_
 
     while True:
         try:
-            print(f"[RTC] Připojuji signalling na {server_url} jako '{pc_name}' ({fps} FPS, max {max_width}px)...")
+            print(f"[RTC] Připojuji signalling na {server_url} jako '{pc_name}' ({fps} FPS)...")
             async with websockets.connect(sig_url, max_size=8 * 1024 * 1024) as ws:
                 print(f"[RTC] ONLINE! Otevři v prohlížeči: {server_url.rstrip('/')}/rtc-pc")
                 async for raw in ws:
@@ -292,6 +288,10 @@ async def run_host(server_url: str, api_token: str, pc_name: str, fps: int, max_
                             def on_msg(data):
                                 if isinstance(data, str):
                                     handle_input_packet(data)
+
+                        @pc.on("iceconnectionstatechange")
+                        async def on_ice_state():
+                            print(f"[RTC] ICE stav ({vid}): {pc.iceConnectionState}")
 
                         @pc.on("connectionstatechange")
                         async def on_state():
@@ -318,12 +318,15 @@ async def run_host(server_url: str, api_token: str, pc_name: str, fps: int, max_
                         cand = msg.get("candidate")
                         if entry and isinstance(cand, dict) and cand.get("candidate"):
                             try:
-                                c = candidate_from_sdp(cand["candidate"])
+                                cand_line = cand["candidate"].strip()
+                                if cand_line.startswith("candidate:"):
+                                    cand_line = cand_line[len("candidate:"):]
+                                c = candidate_from_sdp(cand_line)
                                 c.sdpMid = cand.get("sdpMid")
                                 c.sdpMLineIndex = cand.get("sdpMLineIndex")
                                 await entry[0].addIceCandidate(c)
-                            except Exception:
-                                pass
+                            except Exception as ce:
+                                print(f"[RTC] ICE skip ({ce})")
 
                     elif mtype == "viewer_left":
                         await close_peer(vid)
@@ -347,7 +350,7 @@ def main() -> None:
     args = p.parse_args()
 
     if not args.token:
-        print("Chyba: Chybí API token. Zadej ho v parametru --token <tvuj_token> nebo spáruj PC přes VaultGrid-Agent.exe.")
+        print("Chyba: Chybí API token. Zadej ho v parametru --token <tvuj_token>.")
         sys.exit(1)
 
     asyncio.run(run_host(args.server, args.token, args.pc, args.fps, args.width, args.monitor))
