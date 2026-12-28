@@ -1,6 +1,6 @@
 import uuid
 import secrets
-from typing import Dict, Any, List
+from typing import Dict, Any
 from fastapi import APIRouter, Request, HTTPException
 
 ULTRA_WORKSPACE_VIEWS_HTML = r"""
@@ -13,7 +13,7 @@ ULTRA_WORKSPACE_VIEWS_HTML = r"""
     </div>
     <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
       <select class="vg-sel" id="st-file-sel" style="width:220px;" onchange="loadStudioFile(this.value)"></select>
-      <button class="vg-btn vg-btn-primary" onclick="saveStudioFile()">💾 Uložit & Publikovat</button>
+      <button class="vg-btn vg-btn-loxone" onclick="saveStudioFile()">💾 Uložit & Publikovat</button>
       <a class="vg-btn" id="st-raw-link" href="#" target="_blank" style="display:none;">🌐 Otevřít živě ↗</a>
     </div>
   </div>
@@ -29,7 +29,7 @@ ULTRA_WORKSPACE_VIEWS_HTML = r"""
     <h2 style="margin:0; font-size:20px;">Diagnostická Konzole & Shell</h2>
     <button class="vg-btn vg-btn-sm" onclick="document.getElementById('term-out').textContent=''">Vyčistit</button>
   </div>
-  <div class="vg-terminal" id="term-out">VaultGrid OS v4.0 Core Diagnostic Shell
+  <div class="vg-terminal" id="term-out">VaultGrid OS v5.0 Core Diagnostic Shell
 Napiš 'help' pro přehled příkazů (ls, stats, db, delta, webrtc, users, audit).
 
 </div>
@@ -58,7 +58,7 @@ Napiš 'help' pro přehled příkazů (ls, stats, db, delta, webrtc, users, audi
     <div class="vg-card">
       <div class="vg-card-hd">
         <h3 class="vg-card-title">API Tokeny (WebRTC Host, Delta CLI, Agent)</h3>
-        <button class="vg-btn vg-btn-sm vg-btn-primary" onclick="createApiToken()">+ Vygenerovat token</button>
+        <button class="vg-btn vg-btn-sm vg-btn-loxone" onclick="createApiToken()">+ Vygenerovat token</button>
       </div>
       <div id="new-tok-banner" style="display:none; padding:12px; border-radius:10px; background:var(--ok-soft); border:1px solid rgba(16,185,129,0.35); margin-bottom:12px;">
         <div style="font-size:12px; font-weight:700; color:var(--ok);">Nový API Token (zkopíruj si ho hned!):</div>
@@ -74,11 +74,14 @@ Napiš 'help' pro přehled příkazů (ls, stats, db, delta, webrtc, users, audi
   <div class="vg-card-hd">
     <div>
       <h2 style="margin:0; font-size:20px;">UniFi Fleet Control NOC</h2>
-      <div style="font-size:12.5px; color:var(--text-muted);">Centrální přehled všech připojených serverových uzlů a jejich zdraví</div>
+      <div style="font-size:12.5px; color:var(--text-muted);">Centrální přehled všech připojených serverových uzlů</div>
     </div>
-    <button class="vg-btn vg-btn-sm" onclick="refreshBootstrap()">🔄 Obnovit uzly</button>
+    <div style="display:flex; gap:8px;">
+      <a class="vg-btn vg-btn-sm vg-btn-primary" href="/factory">🏭 Otevřít Server Factory</a>
+      <button class="vg-btn vg-btn-sm" onclick="refreshBootstrap()">🔄 Obnovit uzly</button>
+    </div>
   </div>
-  <div class="vg-kpi-grid" id="fleet-nodes-grid"></div>
+  <div class="lx-grid" id="fleet-nodes-grid"></div>
 </section>
 
 <!-- ==================== 7. NASTAVENÍ & TÉMATA ==================== -->
@@ -88,21 +91,24 @@ Napiš 'help' pro přehled příkazů (ls, stats, db, delta, webrtc, users, audi
     <div class="vg-card">
       <h3 class="vg-card-title" style="margin-bottom:12px;">Vzhled OS (Okamžité přepnutí)</h3>
       <div style="display:flex; gap:8px; flex-wrap:wrap; margin-bottom:16px;">
-        <button class="vg-btn" onclick="applyTheme('obsidian')">🌌 Obsidian Dark</button>
-        <button class="vg-btn" onclick="applyTheme('carbon')">🖤 Carbon Fibre</button>
-        <button class="vg-btn" onclick="applyTheme('light')">☀️ Crystal Light</button>
+        <button class="vg-btn" onclick="applyTheme('obsidian')">🌌 Loxone Obsidian</button>
+        <button class="vg-btn" onclick="applyTheme('cinema')">🍿 Netflix Cinema</button>
+        <button class="vg-btn" onclick="applyTheme('light')">☀️ Polar Light</button>
       </div>
       <label style="font-size:12px; color:var(--text-muted);">Zobrazované jméno</label>
       <input class="vg-inp" id="cfg-disp-name" style="margin-top:4px; margin-bottom:10px;">
       <label style="font-size:12px; color:var(--text-muted);">Název instance (Admin)</label>
       <input class="vg-inp" id="cfg-inst-name" style="margin-top:4px; margin-bottom:14px;">
-      <button class="vg-btn vg-btn-primary" onclick="saveUltraProfile()">💾 Uložit předvolby</button>
+      <button class="vg-btn vg-btn-loxone" onclick="saveUltraProfile()">💾 Uložit předvolby</button>
     </div>
 
     <div class="vg-card">
       <h3 class="vg-card-title" style="margin-bottom:12px;">Optimalizace & Diagnostika SQLite WAL</h3>
       <p style="font-size:13px; color:var(--text-muted); margin-top:0;">Provést checkpoint WAL logu a vyčistit volné stránky v databázi.</p>
-      <button class="vg-btn" onclick="runDbVacuum()">⚡ Optimalizovat SQLite (VACUUM)</button>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="vg-btn vg-btn-primary" onclick="runDbVacuum()">⚡ Optimalizovat SQLite (VACUUM)</button>
+        <a class="vg-btn" href="/diagnostics">🩺 Self-Healing Centrum</a>
+      </div>
       <div id="db-diag-out" class="mono" style="margin-top:12px; font-size:12px; color:var(--text-muted);"></div>
     </div>
   </div>
@@ -113,7 +119,6 @@ ULTRA_WORKSPACE_JS = r"""
 let STUDIO_CUR_ID = null;
 let TERM_HIST = [], TERM_HIST_IDX = -1;
 
-// ==================== CODE STUDIO IDE ====================
 function renderStudioSelect() {
   const sel = document.getElementById('st-file-sel');
   if (!sel) return;
@@ -170,7 +175,6 @@ async function saveStudioFile() {
   }
 }
 
-// ==================== DIAGNOSTIC TERMINAL ====================
 function onTermKey(e) {
   const inp = document.getElementById('term-in');
   if (e.key === 'Enter') { runTermCmd(); }
@@ -204,7 +208,6 @@ async function runTermCmd() {
   out.scrollTop = out.scrollHeight;
 }
 
-// ==================== USERS & API TOKENS ====================
 function renderUsersAndTokens() {
   const tbody = document.getElementById('u-tbody');
   if (tbody) {
@@ -279,7 +282,7 @@ function openAddUserModal() {
       <option value="teacher">teacher</option>
       <option value="student">student</option>
     </select>
-    <button class="vg-btn vg-btn-primary" style="width:100%;" onclick="submitNewUser()">Vytvořit uživatele</button>`);
+    <button class="vg-btn vg-btn-loxone" style="width:100%;" onclick="submitNewUser()">Vytvořit uživatele</button>`);
 }
 
 async function submitNewUser() {
@@ -308,18 +311,20 @@ async function changeUserRole(username, role) {
   else toast('Nedostatečná oprávnění.', true);
 }
 
-// ==================== FLEET NOC & SETTINGS ====================
 function renderFleetNoc() {
   const box = document.getElementById('fleet-nodes-grid');
   if (!box) return;
   const nodes = Object.values(BOOT.fleet_nodes || {});
   box.innerHTML = nodes.length ? nodes.map(n => `
-    <div class="vg-kpi">
-      <div class="vg-kpi-lbl"><strong class="mono">${esc(n.node_id)}</strong><span class="vg-pill ok">${esc(n.status || 'online')}</span></div>
-      <div class="vg-kpi-val" style="font-size:18px;">${esc(n.instance_name || 'VaultGrid')}</div>
-      <div class="vg-kpi-sub">${n.users_count || 0} uživatelů • ${n.files_count || 0} souborů • ${n.storage_used_mb || 0} MB</div>
+    <div class="lx-tile" onmousemove="tileSpotlight(event, this)">
+      <div class="lx-tile-top">
+        <strong class="mono" style="font-size:13px;">${esc(n.node_id)}</strong>
+        <span class="lx-led ${n.status === 'online' ? '' : 'warn'}"></span>
+      </div>
+      <div style="font-size:17px; font-weight:800; margin-bottom:4px;">${esc(n.instance_name || 'VaultGrid')}</div>
+      <div class="lx-sub">${n.users_count || 0} uživatelů • ${n.files_count || 0} souborů • ${n.storage_used_mb || 0} MB</div>
     </div>
-  `).join('') : '<div class="vg-card" style="grid-column:1/-1;">Pouze tento lokální uzel (' + esc(BOOT.config?.node_id || 'master') + ').</div>';
+  `).join('') : '<div class="vg-card" style="grid-column:1/-1;">Lokální uzel (' + esc(BOOT.config?.node_id || 'master') + ') — použij Server Factory pro přidání dalších uzlů.</div>';
 }
 
 function renderSettingsCore() {
@@ -448,13 +453,13 @@ def register_ultra_ui_workspace(app, ctx: Dict[str, Any]) -> None:
         u = require_user(request)
         mine = [
             {
-                "id": t["id"],
+                "id": t.get("id", "tok"),
                 "label": t.get("label") or t.get("name") or "Token",
-                "masked": str(t["token"])[:8] + "..." + str(t["token"])[-4:],
+                "masked": str(t.get("token", ""))[:8] + "..." + str(t.get("token", ""))[-4:],
                 "created_at": t.get("created_at", ""),
             }
             for t in STATE.get("api_tokens", [])
-            if t.get("owner", "").lower() == u["username"].lower() or u.get("role") in ("superadmin", "admin")
+            if isinstance(t, dict) and (t.get("owner", "").lower() == u["username"].lower() or u.get("role") in ("superadmin", "admin"))
         ]
         return {"ok": True, "tokens": mine}
 
@@ -476,7 +481,7 @@ def register_ultra_ui_workspace(app, ctx: Dict[str, Any]) -> None:
         with STATE_LOCK:
             STATE["api_tokens"] = [
                 t for t in STATE.get("api_tokens", [])
-                if not (t["id"] == tid and (t.get("owner", "").lower() == u["username"].lower() or u.get("role") in ("superadmin", "admin")))
+                if not (t.get("id") == tid and (t.get("owner", "").lower() == u["username"].lower() or u.get("role") in ("superadmin", "admin")))
             ]
         save_state(STATE, sync_hf=True)
         return {"ok": True}
@@ -531,7 +536,7 @@ def register_ultra_ui_workspace(app, ctx: Dict[str, Any]) -> None:
         dname = str(body.get("display_name") or "").strip()[:60]
         iname = str(body.get("instance_name") or "").strip()[:60]
         theme = str(body.get("theme") or "obsidian").strip()
-        if theme not in ("obsidian", "carbon", "light", "dark"):
+        if theme not in ("obsidian", "cinema", "light", "dark"):
             theme = "obsidian"
         with STATE_LOCK:
             if iname and u.get("role") in ("superadmin", "admin"):
