@@ -2,104 +2,251 @@ import os
 import re
 import uuid
 import mimetypes
-from typing import Dict, Any, List
+from typing import Dict, Any
 from fastapi import APIRouter, Request, HTTPException
 
 ULTRA_CORE_VIEWS_HTML = r"""
-<!-- ==================== 0. COMMAND CENTER ==================== -->
+<!-- ==================== 0. LOXONE x NETFLIX COMMAND CENTER ==================== -->
 <section class="vg-view active" id="v-dashboard">
-  <div class="vg-kpi-grid">
-    <div class="vg-kpi">
-      <div class="vg-kpi-lbl"><span>CPU Zatížení</span><span class="mono" id="kpi-cpu-badge">LIVE</span></div>
-      <div class="vg-kpi-val" id="kpi-cpu">0%</div>
-      <div class="vg-meter"><div class="vg-meter-bar" id="bar-cpu" style="width:2%;"></div></div>
-      <div class="vg-kpi-sub" id="kpi-uptime">Uptime: --</div>
+
+  <!-- NETFLIX CINEMA HERO BANNER -->
+  <div class="nf-hero">
+    <div class="nf-hero-bg"></div>
+    <div class="nf-hero-grid"></div>
+    <div class="nf-hero-vignette"></div>
+
+    <div class="nf-hero-content">
+      <span class="vg-pill ok" id="hero-status-pill">● SYSTEM ONLINE • SQLITE WAL</span>
+      <h1 class="nf-hero-title">VaultGrid <span style="color:var(--accent);">OS Titan</span></h1>
+      <p style="margin:0; color:var(--text-muted); font-size:14.5px; max-width:580px;">
+        Jednotná pracovní stanice pro soukromý cloud, 60 FPS P2P vzdálenou plochu, reverzní tunely a šifrovaná data.
+      </p>
     </div>
-    <div class="vg-kpi">
-      <div class="vg-kpi-lbl"><span>Paměť RAM</span><span class="mono" id="kpi-ram-sub">0 / 0 MB</span></div>
-      <div class="vg-kpi-val" id="kpi-ram">0%</div>
-      <div class="vg-meter"><div class="vg-meter-bar" id="bar-ram" style="width:2%;"></div></div>
-      <div class="vg-kpi-sub" id="kpi-db-ms">SQLite WAL: -- ms</div>
-    </div>
-    <div class="vg-kpi">
-      <div class="vg-kpi-lbl"><span>VFS Úložiště</span><span class="mono" id="kpi-plan-lbl">CORE</span></div>
-      <div class="vg-kpi-val" id="kpi-storage">0 MB</div>
-      <div class="vg-meter"><div class="vg-meter-bar" id="bar-storage" style="width:3%;"></div></div>
-      <div class="vg-kpi-sub" id="kpi-files-cnt">0 položek • 0 uživatelů</div>
-    </div>
-    <div class="vg-kpi">
-      <div class="vg-kpi-lbl"><span>P2P Uzly & Síť</span><span class="mono" id="kpi-net-rate">0 KB/s</span></div>
-      <div class="vg-kpi-val" id="kpi-peers">0</div>
-      <div class="vg-kpi-sub" id="kpi-peers-sub">0 WebRTC • 0 WS Agentů</div>
+
+    <div class="nf-hero-actions">
+      <button class="vg-btn vg-btn-loxone" onclick="goView('files')" style="padding:11px 20px;">▶ Otevřít VFS Cloud</button>
+      <a class="vg-btn vg-btn-primary" href="/rtc-pc" style="padding:11px 20px;">⚡ P2P WebRTC Desktop</a>
+      <a class="vg-btn" href="/ai" style="padding:11px 16px;">🤖 AI Studio</a>
     </div>
   </div>
 
-  <!-- ŽIVÉ SVG GRAFY + RYCHLÉ AKCE -->
+  <!-- LOXONE TACTILE SMART TILES (KRUHOVÉ BUDÍKY + SPOTLIGHT) -->
+  <div class="lx-section-hd">
+    <div class="lx-section-title"><span>🎛️ Loxone Control Grid</span><span class="vg-pill accent mono" id="dash-node-lbl">master</span></div>
+    <span class="vg-pill ok" id="sse-pill">● SSE LIVE</span>
+  </div>
+
+  <div class="lx-grid">
+    <!-- CPU TILE -->
+    <div class="lx-tile" onmousemove="tileSpotlight(event, this)">
+      <div class="lx-tile-top">
+        <span style="font-size:12px; font-weight:700; color:var(--text-muted);">PROCESOR (CPU)</span>
+        <span class="lx-led"></span>
+      </div>
+      <div class="lx-gauge-row">
+        <div>
+          <div class="lx-val-big mono" id="kpi-cpu">0%</div>
+          <div class="lx-sub" id="kpi-uptime">Uptime: --</div>
+        </div>
+        <svg class="lx-gauge-svg" viewBox="0 0 60 60">
+          <circle class="lx-gauge-track" cx="30" cy="30" r="23"/>
+          <circle class="lx-gauge-fill" id="gauge-cpu" cx="30" cy="30" r="23" stroke-dasharray="144.5" stroke-dashoffset="140"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- RAM TILE -->
+    <div class="lx-tile" onmousemove="tileSpotlight(event, this)">
+      <div class="lx-tile-top">
+        <span style="font-size:12px; font-weight:700; color:var(--text-muted);">PAMĚŤ (RAM)</span>
+        <span class="lx-led cyan"></span>
+      </div>
+      <div class="lx-gauge-row">
+        <div>
+          <div class="lx-val-big mono" id="kpi-ram">0%</div>
+          <div class="lx-sub mono" id="kpi-ram-sub">0 / 0 MB</div>
+        </div>
+        <svg class="lx-gauge-svg" viewBox="0 0 60 60">
+          <circle class="lx-gauge-track" cx="30" cy="30" r="23"/>
+          <circle class="lx-gauge-fill" id="gauge-ram" cx="30" cy="30" r="23" style="stroke:var(--accent);" stroke-dasharray="144.5" stroke-dashoffset="140"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- VFS STORAGE TILE -->
+    <div class="lx-tile" onmousemove="tileSpotlight(event, this)" onclick="goView('files')">
+      <div class="lx-tile-top">
+        <span style="font-size:12px; font-weight:700; color:var(--text-muted);">VFS ÚLOŽIŠTĚ</span>
+        <span class="lx-led"></span>
+      </div>
+      <div class="lx-gauge-row">
+        <div>
+          <div class="lx-val-big mono" id="kpi-storage">0 MB</div>
+          <div class="lx-sub" id="kpi-files-cnt">0 položek</div>
+        </div>
+        <svg class="lx-gauge-svg" viewBox="0 0 60 60">
+          <circle class="lx-gauge-track" cx="30" cy="30" r="23"/>
+          <circle class="lx-gauge-fill" id="gauge-storage" cx="30" cy="30" r="23" stroke-dasharray="144.5" stroke-dashoffset="138"/>
+        </svg>
+      </div>
+    </div>
+
+    <!-- P2P & NETWORK TILE -->
+    <div class="lx-tile" onmousemove="tileSpotlight(event, this)" onclick="location.href='/rtc-pc'">
+      <div class="lx-tile-top">
+        <span style="font-size:12px; font-weight:700; color:var(--text-muted);">P2P UZLY & SÍŤ</span>
+        <span class="lx-led cyan"></span>
+      </div>
+      <div class="lx-gauge-row">
+        <div>
+          <div class="lx-val-big mono" id="kpi-peers">0</div>
+          <div class="lx-sub mono" id="kpi-net-rate">↓0 ↑0 KB/s</div>
+        </div>
+        <div style="text-align:right;">
+          <span class="vg-pill accent mono" id="kpi-db-ms">-- ms</span>
+          <div class="lx-sub" id="kpi-peers-sub">0 RTC • 0 WS</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- NETFLIX ŘADA 1: RYCHLÉ SPUŠTĚNÍ & NEDÁVNÉ SOUBORY -->
+  <div class="nf-row-wrap">
+    <div class="lx-section-hd">
+      <div class="lx-section-title">🎬 Rychlý přístup & Nedávné soubory</div>
+      <button class="vg-btn vg-btn-sm" onclick="goView('files')">Zobrazit vše →</button>
+    </div>
+    <div class="nf-row" id="nf-recent-row"></div>
+  </div>
+
+  <!-- NETFLIX ŘADA 2: VZDÁLENÁ SPRÁVA, CORE & SÍŤ -->
+  <div class="nf-row-wrap">
+    <div class="lx-section-hd">
+      <div class="lx-section-title">⚡ Zařízení, Vzdálená plocha & Síť</div>
+    </div>
+    <div class="nf-row">
+      <a class="nf-card" href="/rtc-pc">
+        <div class="nf-card-art art-blue"><span class="vg-pill accent">60 FPS P2P</span><div class="nf-card-icon">⚡</div></div>
+        <div class="nf-card-body">
+          <div><h4 class="nf-card-title">WebRTC Remote Desktop</h4><p class="nf-card-desc">Přímé PC ↔ Prohlížeč spojení s nulovou zátěží serveru a DataChannel vstupem.</p></div>
+          <span class="nf-card-cta">Připojit k PC →</span>
+        </div>
+      </a>
+      <a class="nf-card" href="/my-pc">
+        <div class="nf-card-art art-green"><span class="vg-pill ok">WOL & DISKY</span><div class="nf-card-icon">🖥️</div></div>
+        <div class="nf-card-body">
+          <div><h4 class="nf-card-title">Moje PC (TeamViewer)</h4><p class="nf-card-desc">Správa lokálních disků C:\ D:\, Wake-on-LAN probuzení a vzdálený PowerShell.</p></div>
+          <span class="nf-card-cta">Otevřít Moje PC →</span>
+        </div>
+      </a>
+      <a class="nf-card" href="/delta">
+        <div class="nf-card-art art-purple"><span class="vg-pill">4 MB BLOCKS</span><div class="nf-card-icon">📦</div></div>
+        <div class="nf-card-body">
+          <div><h4 class="nf-card-title">Block-Level Delta Sync</h4><p class="nf-card-desc">Deduplikované nahrávání obřích souborů a HTTP 206 streaming s minimem RAM.</p></div>
+          <span class="nf-card-cta">Spustit Delta Sync →</span>
+        </div>
+      </a>
+      <a class="nf-card" href="/byos">
+        <div class="nf-card-art art-blue"><span class="vg-pill">1-KLIK KÓD</span><div class="nf-card-icon">🔗</div></div>
+        <div class="nf-card-body">
+          <div><h4 class="nf-card-title">Core 2.0 & BYOS Pooly</h4><p class="nf-card-desc">Spáruj vlastní PC 6místným kódem nebo připoj vlastní úložiště HF / S3.</p></div>
+          <span class="nf-card-cta">Spravovat pooly →</span>
+        </div>
+      </a>
+      <a class="nf-card" href="/tunnels">
+        <div class="nf-card-art art-gold"><span class="vg-pill">HTTPS PROXY</span><div class="nf-card-icon">🌐</div></div>
+        <div class="nf-card-body">
+          <div><h4 class="nf-card-title">Edge Tunely & Mesh VPN</h4><p class="nf-card-desc">Vystavení lokálních služeb a RDP na veřejné HTTPS bez veřejné IP adresy.</p></div>
+          <span class="nf-card-cta">Nastavit tunel →</span>
+        </div>
+      </a>
+    </div>
+  </div>
+
+  <!-- NETFLIX ŘADA 3: BEZPEČNOST, BYZNYS & KINO -->
+  <div class="nf-row-wrap">
+    <div class="lx-section-hd">
+      <div class="lx-section-title">🛡️ Bezpečnost, Byznys & Zábava</div>
+    </div>
+    <div class="nf-row">
+      <a class="nf-card" href="/ai">
+        <div class="nf-card-art art-blue"><span class="vg-pill accent">AI STUDIO</span><div class="nf-card-icon">🤖</div></div>
+        <div class="nf-card-body">
+          <div><h4 class="nf-card-title">VaultGrid AI Asistent</h4><p class="nf-card-desc">Chytrý AI chat s napojením na Groq Llama 3.3 a rychlé generování obsahu.</p></div>
+          <span class="nf-card-cta">Spustit AI →</span>
+        </div>
+      </a>
+      <a class="nf-card" href="/timemachine">
+        <div class="nf-card-art art-green"><span class="vg-pill ok">WORM SHIELD</span><div class="nf-card-icon">⏳</div></div>
+        <div class="nf-card-body">
+          <div><h4 class="nf-card-title">Time Machine Zálohy</h4><p class="nf-card-desc">Neměnné WORM časové snímky složek Windows i celého VFS proti ransomwaru.</p></div>
+          <span class="nf-card-cta">Otevřít zálohy →</span>
+        </div>
+      </a>
+      <a class="nf-card" href="/pass">
+        <div class="nf-card-art art-purple"><span class="vg-pill">AES-256-GCM</span><div class="nf-card-icon">🔐</div></div>
+        <div class="nf-card-body">
+          <div><h4 class="nf-card-title">VaultPass & Dědictví</h4><p class="nf-card-desc">Zero-knowledge trezor hesel šifrovaný v prohlížeči s funkcí nouzového dědictví.</p></div>
+          <span class="nf-card-cta">Odemknout trezor →</span>
+        </div>
+      </a>
+      <a class="nf-card" href="/shop">
+        <div class="nf-card-art art-gold"><span class="vg-pill ok">0 % PROVIZE</span><div class="nf-card-icon">🏪</div></div>
+        <div class="nf-card-body">
+          <div><h4 class="nf-card-title">VaultCommerce E-Shop</h4><p class="nf-card-desc">Prodej digitálních produktů ze složky VFS přes české bankovní QR platby.</p></div>
+          <span class="nf-card-cta">Otevřít E-Shop →</span>
+        </div>
+      </a>
+      <a class="nf-card" href="/cinema">
+        <div class="nf-card-art art-red"><span class="vg-pill">3D VR & TV</span><div class="nf-card-icon">🍿</div></div>
+        <div class="nf-card-body">
+          <div><h4 class="nf-card-title">VaultFlix Cinema PRO</h4><p class="nf-card-desc">Synchronní Watch Party s přáteli, Ambilight 3D plátno a podpora ovladačů.</p></div>
+          <span class="nf-card-cta">Spustit kino →</span>
+        </div>
+      </a>
+      <a class="nf-card" href="/factory">
+        <div class="nf-card-art art-blue"><span class="vg-pill">PROVISIONING</span><div class="nf-card-icon">🏭</div></div>
+        <div class="nf-card-body">
+          <div><h4 class="nf-card-title">Server Factory & Flotila</h4><p class="nf-card-desc">Autonomní zakládání nových uzlů a centrální správa klientských serverů.</p></div>
+          <span class="nf-card-cta">Otevřít Factory →</span>
+        </div>
+      </a>
+    </div>
+  </div>
+
+  <!-- ŽIVÝ GRAF & AUDIT -->
   <div class="vg-grid-2">
     <div class="vg-card">
       <div class="vg-card-hd">
-        <h3 class="vg-card-title">Živá telemetrie serveru (CPU & RAM)</h3>
-        <span class="vg-pill ok" id="sse-pill">● SSE STREAM</span>
+        <h3 class="vg-card-title">Průběh zatížení (CPU & RAM v reálném čase)</h3>
+        <span class="mono" style="font-size:11.5px; color:var(--text-muted);" id="kpi-disk-free">Disk volný: -- GB</span>
       </div>
-      <svg class="vg-svg-chart" id="tele-svg" viewBox="0 0 600 130" preserveAspectRatio="none">
+      <svg class="vg-svg-chart" id="tele-svg" viewBox="0 0 600 135" preserveAspectRatio="none">
         <defs>
           <linearGradient id="gradCpu" x1="0" y1="0" x2="0" y2="1">
             <stop offset="0%" stop-color="#38bdf8" stop-opacity="0.35"/>
             <stop offset="100%" stop-color="#38bdf8" stop-opacity="0.0"/>
           </linearGradient>
         </defs>
-        <line x1="0" y1="32" x2="600" y2="32" stroke="rgba(255,255,255,0.06)" stroke-dasharray="4 4"/>
-        <line x1="0" y1="65" x2="600" y2="65" stroke="rgba(255,255,255,0.06)" stroke-dasharray="4 4"/>
-        <line x1="0" y1="98" x2="600" y2="98" stroke="rgba(255,255,255,0.06)" stroke-dasharray="4 4"/>
+        <line x1="0" y1="34" x2="600" y2="34" stroke="rgba(255,255,255,0.06)" stroke-dasharray="4 4"/>
+        <line x1="0" y1="68" x2="600" y2="68" stroke="rgba(255,255,255,0.06)" stroke-dasharray="4 4"/>
+        <line x1="0" y1="102" x2="600" y2="102" stroke="rgba(255,255,255,0.06)" stroke-dasharray="4 4"/>
         <path id="svg-cpu-area" fill="url(#gradCpu)" d=""/>
-        <polyline id="svg-cpu-line" fill="none" stroke="#38bdf8" stroke-width="2.2" points=""/>
-        <polyline id="svg-ram-line" fill="none" stroke="#a855f7" stroke-width="2" stroke-dasharray="5 3" points=""/>
+        <polyline id="svg-cpu-line" fill="none" stroke="#38bdf8" stroke-width="2.4" points=""/>
+        <polyline id="svg-ram-line" fill="none" stroke="#69C350" stroke-width="2" stroke-dasharray="5 3" points=""/>
       </svg>
       <div style="display:flex; justify-content:space-between; font-size:11.5px; color:var(--text-muted); margin-top:8px;">
-        <span><span style="color:#38bdf8;">━━</span> CPU % &nbsp;&nbsp; <span style="color:#a855f7;">╌╌</span> RAM %</span>
-        <span class="mono" id="kpi-disk-free">Disk volný: -- GB</span>
+        <span><span style="color:#38bdf8;">━━</span> CPU % &nbsp;&nbsp; <span style="color:#69C350;">╌╌</span> RAM %</span>
+        <span class="mono" id="svc-db-path">SQLite WAL</span>
       </div>
     </div>
 
     <div class="vg-card">
       <div class="vg-card-hd">
-        <h3 class="vg-card-title">Jádrové moduly platformy</h3>
-        <span class="vg-pill accent mono" id="dash-node-lbl">master</span>
-      </div>
-      <div style="display:grid; grid-template-columns:1fr 1fr; gap:8px;">
-        <a class="vg-btn" href="/rtc-pc" style="justify-content:flex-start;">⚡ P2P WebRTC (60 FPS)</a>
-        <a class="vg-btn" href="/delta" style="justify-content:flex-start;">📦 4MB Delta Sync</a>
-        <a class="vg-btn" href="/my-pc" style="justify-content:flex-start;">🖥️ Moje PC & WoL</a>
-        <a class="vg-btn" href="/byos" style="justify-content:flex-start;">🔗 Core & BYOS Pooly</a>
-        <a class="vg-btn" href="/tunnels" style="justify-content:flex-start;">🌐 Edge HTTPS Tunely</a>
-        <a class="vg-btn" href="/timemachine" style="justify-content:flex-start;">⏳ WORM Time Machine</a>
-        <a class="vg-btn" href="/apps" style="justify-content:flex-start;">🐳 Docker Store</a>
-        <a class="vg-btn" href="/security" style="justify-content:flex-start;">🛡️ Security Shield A+</a>
-      </div>
-    </div>
-  </div>
-
-  <!-- SLUŽBY & AUDIT LOG -->
-  <div class="vg-grid-equal">
-    <div class="vg-card">
-      <div class="vg-card-hd"><h3 class="vg-card-title">Stav systémových subsystémů</h3></div>
-      <table class="vg-table">
-        <thead><tr><th>Subsystém</th><th>Rozhraní</th><th>Stav</th></tr></thead>
-        <tbody>
-          <tr><td><strong>SQLite WAL Index</strong></td><td class="mono" id="svc-db-path">WAL</td><td><span class="vg-pill ok">AKTIVNÍ</span></td></tr>
-          <tr><td><strong>WebRTC P2P Signalling</strong></td><td class="mono">/ws/webrtc</td><td><span class="vg-pill ok">READY</span></td></tr>
-          <tr><td><strong>Delta Chunked Engine</strong></td><td class="mono">/api/delta/*</td><td><span class="vg-pill ok">4MB SHA-256</span></td></tr>
-          <tr><td><strong>Supabase Auth & DB</strong></td><td class="mono">users / vfs_items</td><td><span class="vg-pill ok" id="svc-sb-pill">ONLINE</span></td></tr>
-          <tr><td><strong>Hugging Face Storage</strong></td><td class="mono" id="svc-hf-lbl">dataset</td><td><span class="vg-pill ok" id="svc-hf-pill">READY</span></td></tr>
-        </tbody>
-      </table>
-    </div>
-    <div class="vg-card">
-      <div class="vg-card-hd">
-        <h3 class="vg-card-title">Poslední události & Audit</h3>
+        <h3 class="vg-card-title">Poslední události & Audit Log</h3>
         <button class="vg-btn vg-btn-sm" onclick="refreshBootstrap()">🔄 Obnovit</button>
       </div>
-      <div id="dash-audit-list" style="max-height:240px; overflow-y:auto;"></div>
+      <div id="dash-audit-list" style="max-height:175px; overflow-y:auto;"></div>
     </div>
   </div>
 </section>
@@ -112,7 +259,7 @@ ULTRA_CORE_VIEWS_HTML = r"""
       <div class="mono" id="vfs-breadcrumb" style="font-size:12px; color:var(--accent); margin-top:3px;">/</div>
     </div>
     <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
-      <input class="vg-inp" id="vfs-search" placeholder="🔍 Hledat soubory (<2ms SQL)..." style="width:200px;" oninput="onVfsSearch(this.value)">
+      <input class="vg-inp" id="vfs-search" placeholder="🔍 Hledat soubory..." style="width:200px;" oninput="onVfsSearch(this.value)">
       <button class="vg-btn vg-btn-sm" id="btn-vfs-up" onclick="vfsGoUp()" style="display:none;">⬆️ Nahoru</button>
       <button class="vg-btn vg-btn-sm" id="btn-view-toggle" onclick="toggleVfsMode()">Pohled: Mřížka</button>
       <button class="vg-btn vg-btn-sm" onclick="openMkdirModal()">+ Složka</button>
@@ -124,7 +271,6 @@ ULTRA_CORE_VIEWS_HTML = r"""
     </div>
   </div>
 
-  <!-- HROMADNÉ AKCE -->
   <div id="vfs-batch-bar" style="display:none; padding:10px 14px; border-radius:11px; background:var(--accent-soft); border:1px solid var(--accent-glow); margin-bottom:12px; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:8px;">
     <span><strong id="vfs-batch-cnt">0</strong> vybraných položek</span>
     <div style="display:flex; gap:6px;">
@@ -135,7 +281,6 @@ ULTRA_CORE_VIEWS_HTML = r"""
     </div>
   </div>
 
-  <!-- DROPZONE + UPLOAD PROGRESS -->
   <div class="vfs-dropzone" id="vfs-dropzone">
     Přetáhni sem soubory — menší do 20 MB se nahrají okamžitě, větší automaticky přes <strong>4 MB SHA-256 Delta Engine</strong>.
     <div id="vfs-up-prog" style="display:none; margin-top:10px;">
@@ -147,7 +292,6 @@ ULTRA_CORE_VIEWS_HTML = r"""
     </div>
   </div>
 
-  <!-- 3-SLOUPCOVÝ EXPLORER -->
   <div class="vfs-layout">
     <aside class="vg-card vfs-tree-pane" style="padding:12px;">
       <div style="font-size:11px; font-weight:700; text-transform:uppercase; color:var(--text-dim); margin-bottom:8px;">Složky</div>
@@ -180,6 +324,12 @@ let VFS_ACTIVE_ITEM = null;
 let VFS_SEARCH_QUERY = '';
 let SSE_SOURCE = null;
 
+function tileSpotlight(ev, el) {
+  const r = el.getBoundingClientRect();
+  el.style.setProperty('--mx', (ev.clientX - r.left) + 'px');
+  el.style.setProperty('--my', (ev.clientY - r.top) + 'px');
+}
+
 function fmtBytes(n) {
   let v = Number(n || 0), u = ['B', 'KB', 'MB', 'GB', 'TB'], i = 0;
   while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
@@ -206,13 +356,19 @@ function fileIcon(it) {
   return '📄';
 }
 
-// ==================== TELEMETRY SSE & SVG GRAFY ====================
+function setGauge(id, pct) {
+  const el = document.getElementById(id);
+  if (!el) return;
+  const clamped = Math.max(2, Math.min(100, Number(pct || 0)));
+  el.style.strokeDashoffset = (144.5 * (1 - clamped / 100)).toFixed(1);
+}
+
 function renderSparkline(history) {
   if (!history || history.length < 2) return;
-  const w = 600, h = 130;
+  const w = 600, h = 135;
   const step = w / Math.max(1, history.length - 1);
-  const cpuPts = history.map((pt, i) => `${(i * step).toFixed(1)},${(h - (Math.min(100, pt.cpu_pct || 0) / 100) * (h - 10) - 5).toFixed(1)}`);
-  const ramPts = history.map((pt, i) => `${(i * step).toFixed(1)},${(h - (Math.min(100, pt.ram_pct || 0) / 100) * (h - 10) - 5).toFixed(1)}`);
+  const cpuPts = history.map((pt, i) => `${(i * step).toFixed(1)},${(h - (Math.min(100, pt.cpu_pct || 0) / 100) * (h - 12) - 6).toFixed(1)}`);
+  const ramPts = history.map((pt, i) => `${(i * step).toFixed(1)},${(h - (Math.min(100, pt.ram_pct || 0) / 100) * (h - 12) - 6).toFixed(1)}`);
   const cpuLine = document.getElementById('svg-cpu-line');
   const cpuArea = document.getElementById('svg-cpu-area');
   const ramLine = document.getElementById('svg-ram-line');
@@ -225,20 +381,19 @@ function applyTelemetry(payload) {
   const c = payload.current || {};
   const db = payload.db || {};
   const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
-  const setW = (id, pct) => { const el = document.getElementById(id); if (el) el.style.width = Math.max(2, Math.min(100, pct)) + '%'; };
 
   setText('kpi-cpu', (c.cpu_pct ?? 0) + '%');
-  setW('bar-cpu', c.cpu_pct || 0);
+  setGauge('gauge-cpu', c.cpu_pct || 0);
   setText('kpi-uptime', 'Uptime: ' + fmtUptime(c.uptime_sec));
 
   setText('kpi-ram', (c.ram_pct ?? 0) + '%');
-  setW('bar-ram', c.ram_pct || 0);
+  setGauge('gauge-ram', c.ram_pct || 0);
   setText('kpi-ram-sub', `${c.ram_used_mb || 0} / ${c.ram_total_mb || 0} MB`);
-  setText('kpi-db-ms', `SQLite WAL: ${db.query_ms ?? '-'} ms`);
-  if (db.journal_mode) setText('svc-db-path', `${db.journal_mode.toUpperCase()} (${db.db_size_kb || 0} KB)`);
+  setText('kpi-db-ms', `${db.query_ms ?? '-'} ms`);
+  if (db.journal_mode) setText('svc-db-path', `SQLite ${db.journal_mode.toUpperCase()} (${db.db_size_kb || 0} KB)`);
 
   setText('kpi-peers', c.active_peers || 0);
-  setText('kpi-peers-sub', `${c.rtc_hosts || 0} WebRTC • ${c.ws_agents || 0} WS Agentů`);
+  setText('kpi-peers-sub', `${c.rtc_hosts || 0} RTC • ${c.ws_agents || 0} WS`);
   setText('kpi-net-rate', `↓${c.net_rx_kb || 0} ↑${c.net_tx_kb || 0} KB/s`);
   setText('kpi-disk-free', `Disk volný: ${c.disk_free_gb || 0} / ${c.disk_total_gb || 0} GB`);
 
@@ -259,34 +414,55 @@ function startTelemetryStream() {
     };
     SSE_SOURCE.onopen = () => {
       const p = document.getElementById('sse-pill');
-      if (p) { p.textContent = '● SSE STREAM'; p.className = 'vg-pill ok'; }
+      if (p) { p.textContent = '● SSE LIVE'; p.className = 'vg-pill ok'; }
     };
   }
 }
 
-// ==================== DASHBOARD & AUDIT ====================
 function renderDashboardCore() {
   const c = BOOT.config || {};
   const files = (BOOT.files || []).filter(f => !f.trashed);
   const usedBytes = BOOT.storage_used_bytes || 0;
   const qMb = c.quota_mb || 2048;
   const usedMb = usedBytes / (1024 * 1024);
+  const pct = Math.min(100, Math.max(3, (usedMb / qMb) * 100));
 
   document.getElementById('kpi-storage').textContent = fmtBytes(usedBytes);
-  document.getElementById('bar-storage').style.width = Math.min(100, Math.max(3, (usedMb / qMb) * 100)) + '%';
-  document.getElementById('kpi-plan-lbl').textContent = String(c.plan || 'core').toUpperCase();
+  setGauge('gauge-storage', pct);
   document.getElementById('kpi-files-cnt').textContent = `${files.length} položek • ${(BOOT.users || []).length} uživatelů`;
   document.getElementById('dash-node-lbl').textContent = c.node_id || 'master';
 
-  document.getElementById('svc-sb-pill').textContent = BOOT.supabase_connected ? 'ONLINE' : 'LOCAL';
-  document.getElementById('svc-hf-lbl').textContent = BOOT.hf_repo || 'local';
-  document.getElementById('svc-hf-pill').textContent = BOOT.hf_connected ? 'SYNCED' : 'LOCAL';
-
   document.getElementById('sb-quota').textContent = `${usedMb.toFixed(1)} / ${qMb} MB`;
-  document.getElementById('sb-meter').style.width = Math.min(100, Math.max(3, (usedMb / qMb) * 100)) + '%';
+  document.getElementById('sb-meter').style.width = pct + '%';
+
+  // Naplnění Netflix řady 1 (Nedávné soubory + rychlé vstupy)
+  const recentEl = document.getElementById('nf-recent-row');
+  if (recentEl) {
+    const fileCards = files.filter(f => f.type === 'file').slice(0, 6).map(f => `
+      <div class="nf-card" style="cursor:pointer;" onclick="goView('files'); onItemDblClick('${esc(f.id)}');">
+        <div class="nf-card-art art-blue">
+          <span class="vg-pill">${esc(f.acl || 'private')}</span>
+          <div class="nf-card-icon">${fileIcon(f)}</div>
+        </div>
+        <div class="nf-card-body">
+          <div><h4 class="nf-card-title">${esc(f.name)}</h4><p class="nf-card-desc">${fmtBytes(f.size_bytes)}</p></div>
+          <span class="nf-card-cta">Otevřít soubor →</span>
+        </div>
+      </div>
+    `);
+    const studioCard = `
+      <div class="nf-card" style="cursor:pointer;" onclick="goView('studio');">
+        <div class="nf-card-art art-purple"><span class="vg-pill">IDE</span><div class="nf-card-icon">💻</div></div>
+        <div class="nf-card-body">
+          <div><h4 class="nf-card-title">Code & Web Studio</h4><p class="nf-card-desc">Okamžitá úprava HTML, CSS a živý náhled.</p></div>
+          <span class="nf-card-cta">Otevřít Studio →</span>
+        </div>
+      </div>`;
+    recentEl.innerHTML = studioCard + fileCards.join('');
+  }
 
   const logs = BOOT.audit_logs || [];
-  document.getElementById('dash-audit-list').innerHTML = logs.slice(0, 20).map(l => {
+  document.getElementById('dash-audit-list').innerHTML = logs.slice(0, 15).map(l => {
     const cls = l.level === 'ALERT' ? 'bad' : (l.level === 'WARN' ? 'warn' : 'ok');
     return `<div style="display:flex; justify-content:space-between; gap:8px; padding:7px 0; border-bottom:1px solid var(--border); font-size:12px;">
       <div><span class="vg-pill ${cls}">${esc(l.level)}</span> <strong style="margin-left:4px;">${esc(l.actor)}</strong>: ${esc(l.detail)}</div>
@@ -573,7 +749,6 @@ async function batchTrash() {
   await refreshBootstrap();
 }
 
-// CHYTRÝ UPLOAD: <= 20 MB STANDARD, > 20 MB AUTOMATICKY 4MB DELTA CHUNKED!
 async function handleUploadFiles(fileList) {
   if (!fileList || !fileList.length) return;
   const pBox = document.getElementById('vfs-up-prog');
@@ -632,7 +807,6 @@ async function uploadViaDelta(file, pLbl, pPct, pBar) {
   });
 }
 
-// ==================== KOŠ ====================
 function renderTrash() {
   const trashed = (BOOT.files || []).filter(f => f.trashed);
   const badge = document.getElementById('sb-trash-cnt');
@@ -759,7 +933,7 @@ def register_ultra_ui_app(app, ctx: Dict[str, Any]) -> None:
 
     @router.post("/api/ultra/files/rename")
     async def ultra_rename(request: Request):
-        u = require_user(request)
+        require_user(request)
         body = await request.json()
         fid = str(body.get("id") or "")
         new_name = os.path.basename(str(body.get("name") or "").strip())[:120]
