@@ -1,7 +1,7 @@
 from typing import Dict, Any
 
 APPS_CORE_HTML = r"""
-<!-- ==================== 1. VAULTHUB COMMAND & TELEMETRIE ==================== -->
+<!-- ==================== 1. VAULTHUB COMMAND & LIVE TELEMETRIE ==================== -->
 <section class="hx-view active" id="v-hub">
   <div class="nf-hero">
     <div class="nf-hero-bg"></div>
@@ -13,7 +13,7 @@ APPS_CORE_HTML = r"""
       </div>
       <h1 class="nf-hero-title">VaultHub <span style="color:var(--accent);">Command</span></h1>
       <p style="margin:0; color:var(--muted); font-size:14px; max-width:580px; line-height:1.55;">
-        Jednotné řídicí centrum tvého soukromého cloudu. Živá telemetrie serveru, VFS úložiště, poznámky, média i P2P vzdálený přístup bez reloadu.
+        Jednotné řídicí centrum tvého soukromého cloudu. Živá telemetrie, VFS úložiště, VaultDrop portály, média i P2P vzdálená správa.
       </p>
       <div style="display:flex; gap:14px; flex-wrap:wrap; margin-top:14px; font-size:12px; color:var(--muted);">
         <span>Služeb v Suite: <strong style="color:var(--text);" id="hub-apps-cnt">50</strong></span>
@@ -27,7 +27,7 @@ APPS_CORE_HTML = r"""
       <button class="hx-btn hx-btn-lox" style="padding:10px 18px;" onclick="openApp('vfs')">Otevřít VaultDrive</button>
       <button class="hx-btn hx-btn-pri" style="padding:10px 18px;" onclick="openFrameApp('/rtc-pc', 'VaultRemote P2P Desktop')">VaultRemote P2P</button>
       <button class="hx-btn" style="padding:10px 14px;" onclick="openApp('allapps')">Všechny služby (50)</button>
-      <button class="hx-btn" style="padding:10px 14px;" onclick="openApp('notes')">VaultNotes</button>
+      <button class="hx-btn" style="padding:10px 14px;" onclick="openApp('toolkit')">Ops & NetLab</button>
     </div>
   </div>
 
@@ -77,6 +77,21 @@ APPS_CORE_HTML = r"""
     </div>
   </div>
 
+  <!-- ŽIVÝ SPARKLINE GRAF HISTORIE CPU & RAM -->
+  <div class="hx-card" style="padding:14px 18px; margin-bottom:22px;">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px; flex-wrap:wrap; gap:8px;">
+      <strong style="font-size:13px;">Průběh zátěže serveru (živý stream)</strong>
+      <div style="display:flex; gap:12px; font-size:11.5px;">
+        <span style="color:#22C55E; font-weight:700;">● CPU %</span>
+        <span style="color:#38BDF8; font-weight:700;">● RAM %</span>
+      </div>
+    </div>
+    <svg id="hub-spark-svg" viewBox="0 0 600 90" preserveAspectRatio="none" style="width:100%; height:82px; display:block; background:var(--bg-input); border:1px solid var(--border); border-radius:12px;">
+      <polyline id="spark-ram" fill="none" stroke="#38BDF8" stroke-width="2.2" stroke-linejoin="round" points="0,85 600,85"/>
+      <polyline id="spark-cpu" fill="none" stroke="#22C55E" stroke-width="2.2" stroke-linejoin="round" points="0,85 600,85"/>
+    </svg>
+  </div>
+
   <!-- DYNAMICKÉ BRAND KARTY & POSLEDNÍ SOUBORY -->
   <div id="hub-dynamic-rows"></div>
 </section>
@@ -92,12 +107,13 @@ APPS_CORE_HTML = r"""
       <div class="mono" id="vfs-crumb" style="font-size:12px; color:var(--accent); margin-top:2px;">/</div>
     </div>
     <div style="display:flex; gap:7px; flex-wrap:wrap; align-items:center;">
-      <input class="hx-inp" id="vfs-q" placeholder="Hledat soubory..." style="width:175px;" oninput="renderVfs()">
+      <input class="hx-inp" id="vfs-q" placeholder="Hledat soubory..." style="width:165px;" oninput="renderVfs()">
       <select class="hx-sel" id="vfs-sort" style="width:auto; padding:6px 10px; font-size:12px;" onchange="renderVfs()">
         <option value="name">Řadit: Název</option>
         <option value="size">Řadit: Velikost</option>
         <option value="date">Řadit: Nejnovější</option>
       </select>
+      <button class="hx-btn hx-btn-sm" onclick="vfsDownloadZip()">Stáhnout ZIP</button>
       <button class="hx-btn hx-btn-sm" onclick="toggleVfsViewMode()" id="btn-vfs-view">Tabulka</button>
       <button class="hx-btn hx-btn-sm" onclick="toggleDualPane()" id="btn-dual">Dual-Pane</button>
       <button class="hx-btn hx-btn-sm" onclick="vfsUp()" id="btn-vfs-up" style="display:none;">Nahoru</button>
@@ -130,12 +146,12 @@ APPS_CORE_HTML = r"""
     <div id="vfs-grid-a"></div>
     <div id="vfs-grid-b" style="display:none;"></div>
     <div class="hx-card" id="vfs-insp" style="padding:16px;">
-      <div style="color:var(--dim); font-size:12.5px;">Vyber soubor nebo složku pro detaily, odkaz ke sdílení nebo Quick-Look náhled.</div>
+      <div style="color:var(--dim); font-size:12.5px;">Vyber soubor nebo složku pro správu, přejmenování, přesun nebo chytré sdílení s heslem.</div>
     </div>
   </div>
 </section>
 
-<!-- ==================== 3. VAULTNOTES PRO (MARKDOWN WIKI) ==================== -->
+<!-- ==================== 3. VAULTNOTES WIKI ==================== -->
 <section class="hx-view" id="v-notes">
   <div class="hx-card-hd">
     <div>
@@ -147,6 +163,7 @@ APPS_CORE_HTML = r"""
       <button class="hx-btn hx-btn-sm" onclick="mdWrap('**', '**')">Tučně</button>
       <button class="hx-btn hx-btn-sm" onclick="mdWrap('- [ ] ', '')">Úkol</button>
       <button class="hx-btn hx-btn-sm" onclick="mdWrap('`', '`')">Kód</button>
+      <button class="hx-btn hx-btn-sm hx-btn-pri" onclick="syncNoteTasksToBoard()">Úkoly → VaultBoard</button>
       <button class="hx-btn hx-btn-sm" onclick="newNote()">+ Nová</button>
       <button class="hx-btn hx-btn-sm" onclick="exportNoteMd()">Export .MD</button>
       <button class="hx-btn hx-btn-sm hx-btn-lox" onclick="saveCurrentNote()">Uložit</button>
@@ -215,10 +232,12 @@ APPS_CORE_HTML = r"""
 """
 
 APPS_CORE_JS = r"""
-let VFS_DIR = null, VFS_DIR_B = null, VFS_DUAL = false, VFS_VIEW = 'grid', VFS_FILTER = 'all', VFS_SEL_ID = null, VFS_FAVS = [];
+let VFS_DIR = null, VFS_DIR_B = null, VFS_DUAL = false, VFS_VIEW = 'grid', VFS_FILTER = 'all', VFS_SEL_ID = null;
+let VFS_FAVS = Array.isArray(BOOT.v6_favorites) ? [...BOOT.v6_favorites] : [];
 let NOTES = [], CUR_NOTE_ID = null;
 let KANBAN = [];
 let CAL_EVENTS = [], CAL_YEAR = new Date().getFullYear(), CAL_MONTH = new Date().getMonth();
+let SPARK_CPU = [], SPARK_RAM = [];
 
 function hxSpot(ev, el) {
   if (!el) return;
@@ -231,6 +250,34 @@ function setSvgGauge(id, pct) {
   const el = document.getElementById(id);
   if (el) el.style.strokeDashoffset = (144.5 * (1 - Math.max(2, Math.min(100, pct)) / 100)).toFixed(1);
 }
+
+// Živý SVG Sparkline graf bez nutnosti měnit shell
+(function initSparkObserver() {
+  const drawPts = (arr) => {
+    if (!arr.length) return '0,85 600,85';
+    const maxN = 40;
+    const step = 600 / Math.max(1, maxN - 1);
+    const offset = Math.max(0, maxN - arr.length);
+    return arr.map((v, i) => {
+      const x = Math.round((offset + i) * step);
+      const y = Math.round(84 - (Math.max(0, Math.min(100, v)) / 100) * 76);
+      return `${x},${y}`;
+    }).join(' ');
+  };
+  const pushSample = () => {
+    const c = parseFloat((document.getElementById('h-cpu')?.textContent || '0').replace('%', '')) || 0;
+    const r = parseFloat((document.getElementById('h-ram')?.textContent || '0').replace('%', '')) || 0;
+    SPARK_CPU.push(c); if (SPARK_CPU.length > 40) SPARK_CPU.shift();
+    SPARK_RAM.push(r); if (SPARK_RAM.length > 40) SPARK_RAM.shift();
+    const pC = document.getElementById('spark-cpu'), pR = document.getElementById('spark-ram');
+    if (pC) pC.setAttribute('points', drawPts(SPARK_CPU));
+    if (pR) pR.setAttribute('points', drawPts(SPARK_RAM));
+  };
+  const target = document.getElementById('h-cpu');
+  if (target && window.MutationObserver) {
+    new MutationObserver(pushSample).observe(target, { childList: true, characterData: true, subtree: true });
+  }
+})();
 
 function fileIcoKey(it) {
   if (it.type === 'folder') return 'drive';
@@ -260,6 +307,7 @@ function fileDlUrl(it) {
 }
 
 function renderHub() {
+  if (Array.isArray(BOOT.v6_favorites) && !VFS_FAVS.length) VFS_FAVS = [...BOOT.v6_favorites];
   const all = BOOT.files || [];
   const files = all.filter(f => !f.trashed);
   const used = BOOT.storage_used_bytes || 0;
@@ -329,7 +377,7 @@ function renderHub() {
   }).join('') + recentHtml;
 }
 
-// ==================== VAULTDRIVE VFS 5.0 (REAL DUAL-PANE) ====================
+// ==================== VAULTDRIVE VFS 5.0 (REAL DUAL-PANE + ZIP + SHARE + MOVE) ====================
 function setVfsFilter(f) {
   VFS_FILTER = f;
   ['all', 'fav', 'trash'].forEach(k => {
@@ -368,6 +416,10 @@ function vfsUp(pane) {
   const cur = (BOOT.files || []).find(f => f.id === curId);
   vfsOpenDir(cur ? (cur.parent_id || null) : null, pane);
 }
+function vfsDownloadZip(folderId) {
+  const fid = folderId !== undefined ? folderId : VFS_DIR;
+  window.open('/api/v6/vfs/zip' + (fid ? '?folder_id=' + encodeURIComponent(fid) : ''), '_blank');
+}
 
 function sortVfsList(list) {
   const mode = document.getElementById('vfs-sort')?.value || 'name';
@@ -377,6 +429,16 @@ function sortVfsList(list) {
     if (mode === 'date') return String(b.updated_at || '').localeCompare(String(a.updated_at || ''));
     return (a.name || '').localeCompare(b.name || '', 'cs');
   });
+}
+
+async function vfsDualMove(itemId, targetPane) {
+  const targetPid = targetPane === 'B' ? VFS_DIR_B : VFS_DIR;
+  const r = await fetch('/api/v6/vfs/action', {
+    method: 'POST', headers: {'Content-Type': 'application/json'},
+    body: JSON.stringify({ op: 'move', id: itemId, target_parent_id: targetPid })
+  });
+  if (r.ok) { toast('Přesunuto do panelu ' + targetPane); refreshBootstrap(); }
+  else toast('Nelze přesunout', true);
 }
 
 function renderVfsPane(paneEl, dirId, paneKey, activeItems, q) {
@@ -395,11 +457,15 @@ function renderVfsPane(paneEl, dirId, paneKey, activeItems, q) {
   let p = dirId ? activeItems.find(f => f.id === dirId) : null;
   while (p) { chain.unshift(p); p = p.parent_id ? activeItems.find(f => f.id === p.parent_id) : null; }
   const crumb = '/' + chain.map(c => c.name).join('/');
+  const otherPane = paneKey === 'A' ? 'B' : 'A';
 
   const headerHtml = VFS_DUAL ? `
     <div style="display:flex; justify-content:space-between; align-items:center; padding:8px 12px; border-radius:12px; background:var(--bg-1); border:1px solid var(--border); margin-bottom:10px;">
       <span class="mono" style="font-size:11.5px; color:var(--accent);">Panel ${paneKey}: ${esc(crumb)}</span>
-      ${dirId ? `<button class="hx-btn hx-btn-sm" onclick="vfsUp('${paneKey}')">↑ Nahoru</button>` : ''}
+      <div style="display:flex; gap:5px;">
+        ${dirId ? `<button class="hx-btn hx-btn-sm" onclick="vfsUp('${paneKey}')">↑ Nahoru</button>` : ''}
+        <button class="hx-btn hx-btn-sm" onclick="vfsDownloadZip('${esc(dirId||'')}')">ZIP</button>
+      </div>
     </div>` : '';
 
   const renderIcon = (it) => typeof vgSvg === 'function'
@@ -418,7 +484,8 @@ function renderVfsPane(paneEl, dirId, paneKey, activeItems, q) {
           <td style="display:flex; align-items:center; gap:9px;">${renderIcon(it)}<strong>${esc(it.name)}</strong></td>
           <td class="mono">${it.type==='folder'?'Složka':fmtBytes(it.size_bytes)}</td>
           <td><span class="hx-pill">${esc(it.acl||'private')}</span></td>
-          <td>
+          <td style="display:flex; gap:5px;">
+            ${VFS_DUAL && !it.trashed ? `<button class="hx-btn hx-btn-sm" onclick="event.stopPropagation(); vfsDualMove('${esc(it.id)}', '${otherPane}')">${paneKey==='A'?'→ B':'← A'}</button>` : ''}
             ${it.trashed ? `<button class="hx-btn hx-btn-sm" onclick="event.stopPropagation(); vfsTrash('${esc(it.id)}', false)">Obnovit</button>` :
               (it.type==='file' ? `<button class="hx-btn hx-btn-sm" onclick="event.stopPropagation(); openQuickLook('${esc(it.id)}')">Náhled</button>` :
               `<button class="hx-btn hx-btn-sm" onclick="event.stopPropagation(); vfsOpenDir('${esc(it.id)}', '${paneKey}')">Otevřít</button>`)}
@@ -433,7 +500,10 @@ function renderVfsPane(paneEl, dirId, paneKey, activeItems, q) {
     return `<div class="vfs-card ${VFS_SEL_ID === it.id ? 'sel' : ''}" onclick="selectVfs('${esc(it.id)}')" ondblclick="dblVfs('${esc(it.id)}', '${paneKey}')">
       <div style="display:flex; justify-content:space-between; align-items:center;">
         ${renderIcon(it)}
-        <span onclick="event.stopPropagation(); toggleFav('${esc(it.id)}')" style="cursor:pointer; color:${isFav?'var(--warn)':'var(--dim)'}; font-size:15px;">${isFav ? '★' : '☆'}</span>
+        <div style="display:flex; align-items:center; gap:5px;">
+          ${VFS_DUAL && !it.trashed ? `<button class="vg-icon-btn" title="Přesunout do panelu ${otherPane}" onclick="event.stopPropagation(); vfsDualMove('${esc(it.id)}', '${otherPane}')">${paneKey==='A'?'→':'←'}</button>` : ''}
+          <span onclick="event.stopPropagation(); toggleFav('${esc(it.id)}')" style="cursor:pointer; color:${isFav?'var(--warn)':'var(--dim)'}; font-size:15px;">${isFav ? '★' : '☆'}</span>
+        </div>
       </div>
       <strong style="font-size:12.5px; word-break:break-word;">${esc(it.name)}</strong>
       <div style="display:flex; justify-content:space-between; font-size:11px; color:var(--dim);">
@@ -480,11 +550,17 @@ function selectVfs(id) {
     ? `<div style="width:42px; height:42px; border-radius:12px; display:grid; place-items:center; background:${fileColor(it)}22; color:${fileColor(it)};">${vgSvg(fileIcoKey(it), 22)}</div>`
     : '';
   if (it.type === 'folder') {
-    el.innerHTML = `${icoHtml}<h3 style="margin:10px 0 6px;">${esc(it.name)}</h3>
+    el.innerHTML = `${icoHtml}<h3 style="margin:10px 0 4px;">${esc(it.name)}</h3>
       <div style="font-size:11.5px; color:var(--muted); margin-bottom:12px;">Složka • ${esc(it.acl||'team')}</div>
-      <button class="hx-btn hx-btn-pri" style="width:100%; margin-bottom:6px;" onclick="vfsOpenDir('${esc(it.id)}')">Otevřít složku</button>
-      ${it.trashed ? `<button class="hx-btn hx-btn-lox" style="width:100%;" onclick="vfsTrash('${esc(it.id)}', false)">Obnovit z koše</button>`
-                   : `<button class="hx-btn hx-btn-bad" style="width:100%;" onclick="vfsTrash('${esc(it.id)}', true)">Přesunout do koše</button>`}`;
+      <div style="display:flex; flex-direction:column; gap:6px;">
+        <button class="hx-btn hx-btn-pri" onclick="vfsOpenDir('${esc(it.id)}')">Otevřít složku</button>
+        <button class="hx-btn" onclick="vfsDownloadZip('${esc(it.id)}')">Stáhnout jako .ZIP</button>
+        <button class="hx-btn hx-btn-lox" onclick="vfsDropzoneModal('${esc(it.id)}', '${esc(it.name)}')">Vytvořit VaultDrop sem</button>
+        <button class="hx-btn" onclick="vfsRenameModal('${esc(it.id)}', '${esc(it.name)}')">Přejmenovat</button>
+        <button class="hx-btn" onclick="vfsMoveModal('${esc(it.id)}', 'move')">Přesunout do...</button>
+        ${it.trashed ? `<button class="hx-btn hx-btn-lox" onclick="vfsTrash('${esc(it.id)}', false)">Obnovit z koše</button>`
+                     : `<button class="hx-btn hx-btn-bad" onclick="vfsTrash('${esc(it.id)}', true)">Do koše</button>`}
+      </div>`;
     return;
   }
   const u = fileDlUrl(it);
@@ -493,10 +569,98 @@ function selectVfs(id) {
     <div style="display:flex; flex-direction:column; gap:6px;">
       <button class="hx-btn hx-btn-lox" onclick="openQuickLook('${esc(it.id)}')">Quick-Look (Space)</button>
       <a class="hx-btn hx-btn-pri" href="${u}" target="_blank">Stáhnout soubor</a>
-      <button class="hx-btn" onclick="navigator.clipboard.writeText(location.origin + '${u}'); toast('Odkaz zkopírován do schránky');">Kopírovat odkaz</button>
+      <button class="hx-btn" onclick="vfsSmartShareModal('${esc(it.id)}', '${esc(it.name)}')">Chytrý odkaz (Heslo / Expirace)</button>
+      <button class="hx-btn" onclick="vfsRenameModal('${esc(it.id)}', '${esc(it.name)}')">Přejmenovat</button>
+      <button class="hx-btn" onclick="vfsMoveModal('${esc(it.id)}', 'move')">Přesunout do...</button>
+      <button class="hx-btn" onclick="vfsMoveModal('${esc(it.id)}', 'copy')">Zkopírovat do...</button>
       ${it.trashed ? `<button class="hx-btn" onclick="vfsTrash('${esc(it.id)}', false)">Obnovit z koše</button>`
                    : `<button class="hx-btn hx-btn-bad" onclick="vfsTrash('${esc(it.id)}', true)">Do koše</button>`}
     </div>`;
+}
+
+function vfsRenameModal(id, curName) {
+  openModal(`<h3>Přejmenovat položku</h3>
+    <input class="hx-inp" id="vfs-rn-inp" value="${esc(curName)}" style="margin-bottom:12px;">
+    <button class="hx-btn hx-btn-lox" style="width:100%;" onclick="vfsRenameDo('${esc(id)}')">Uložit název</button>`);
+}
+async function vfsRenameDo(id) {
+  const name = document.getElementById('vfs-rn-inp').value.trim(); if (!name) return;
+  await fetch('/api/v6/vfs/action', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ op:'rename', id, name }) });
+  closeModal(); toast('Přejmenováno'); refreshBootstrap();
+}
+
+function vfsMoveModal(id, op) {
+  const folders = (BOOT.files || []).filter(f => f.type === 'folder' && !f.trashed && f.id !== id);
+  openModal(`<h3>${op==='copy'?'Zkopírovat do složky':'Přesunout do složky'}</h3>
+    <select class="hx-sel" id="vfs-mv-dest" style="margin-bottom:12px;">
+      <option value="">Kořen (/)</option>
+      ${folders.map(f => `<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('')}
+    </select>
+    <button class="hx-btn hx-btn-pri" style="width:100%;" onclick="vfsMoveDo('${esc(id)}', '${op}')">Potvrdit</button>`);
+}
+async function vfsMoveDo(id, op) {
+  const target_parent_id = document.getElementById('vfs-mv-dest').value || null;
+  const r = await fetch('/api/v6/vfs/action', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ op, id, target_parent_id }) });
+  closeModal();
+  if (r.ok) { toast(op==='copy'?'Zkopírováno':'Přesunuto'); refreshBootstrap(); }
+  else toast('Operace selhala', true);
+}
+
+function vfsSmartShareModal(fid, name) {
+  openModal(`<h3>Chytrý sdílecí odkaz</h3>
+    <div style="font-size:12.5px; color:var(--muted); margin-bottom:10px;">Soubor: <strong>${esc(name)}</strong></div>
+    <input class="hx-inp" id="sh-pw" type="password" placeholder="Heslo pro stažení (nepovinné)" style="margin-bottom:8px;">
+    <select class="hx-sel" id="sh-exp" style="margin-bottom:8px;">
+      <option value="24">Expirace: 24 hodin</option>
+      <option value="1">Expirace: 1 hodina</option>
+      <option value="168">Expirace: 7 dní</option>
+      <option value="0">Bez časového omezení</option>
+    </select>
+    <select class="hx-sel" id="sh-max" style="margin-bottom:12px;">
+      <option value="0">Počet stažení: Neomezeně</option>
+      <option value="1">Jen 1 stažení (samodestrukce)</option>
+      <option value="5">Max 5 stažení</option>
+    </select>
+    <button class="hx-btn hx-btn-lox" style="width:100%; margin-bottom:10px;" onclick="vfsSmartShareDo('${esc(fid)}')">Vytvořit zabezpečený odkaz</button>
+    <div id="sh-out"></div>`);
+}
+async function vfsSmartShareDo(fid) {
+  const r = await fetch('/api/v6/share/create', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({
+      file_id: fid,
+      password: document.getElementById('sh-pw').value,
+      hours: Number(document.getElementById('sh-exp').value),
+      max_downloads: Number(document.getElementById('sh-max').value)
+    })
+  });
+  const d = await r.json();
+  if (d.url) {
+    const full = location.origin + d.url;
+    document.getElementById('sh-out').innerHTML = `<input class="hx-inp mono" value="${esc(full)}" readonly onclick="this.select();navigator.clipboard.writeText(this.value);toast('Zkopírováno');" style="font-size:12px;">`;
+    toast('Sdílecí odkaz připraven');
+  }
+}
+
+function vfsDropzoneModal(folderId, folderName) {
+  openModal(`<h3>VaultDrop Upload Portál</h3>
+    <div style="font-size:12.5px; color:var(--muted); margin-bottom:10px;">Nahrané soubory půjdou do složky <strong>${esc(folderName)}</strong></div>
+    <input class="hx-inp" id="vdz-title" value="Nahrát do: ${esc(folderName)}" style="margin-bottom:8px;">
+    <input class="hx-inp" id="vdz-pin" type="password" placeholder="PIN / Heslo (nepovinné)" style="margin-bottom:12px;">
+    <button class="hx-btn hx-btn-lox" style="width:100%; margin-bottom:10px;" onclick="vfsDropzoneDo('${esc(folderId)}')">Vytvořit portál</button>
+    <div id="vdz-out"></div>`);
+}
+async function vfsDropzoneDo(folderId) {
+  const r = await fetch('/api/v6/dropzone/create', {
+    method:'POST', headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({ folder_id: folderId, title: document.getElementById('vdz-title').value, pin: document.getElementById('vdz-pin').value })
+  });
+  const d = await r.json();
+  if (d.url) {
+    const full = location.origin + d.url;
+    document.getElementById('vdz-out').innerHTML = `<input class="hx-inp mono" value="${esc(full)}" readonly onclick="this.select();navigator.clipboard.writeText(this.value);toast('Zkopírováno');" style="font-size:12px;">`;
+    toast('VaultDrop portál vytvořen');
+  }
 }
 
 function dblVfs(id, paneKey) {
@@ -625,6 +789,19 @@ function mdWrap(pre, suf) {
   const s = ta.selectionStart, e = ta.selectionEnd, v = ta.value;
   ta.value = v.slice(0, s) + pre + v.slice(s, e) + suf + v.slice(e);
   ta.focus(); renderMdPreview();
+}
+
+async function syncNoteTasksToBoard() {
+  const body = document.getElementById('note-body').value || '';
+  const matches = [...body.matchAll(/^- \[ \] (.+)$/gm)].map(m => m[1].trim()).filter(Boolean);
+  if (!matches.length) { toast('Žádné nezaškrtnuté "- [ ] úkoly" v poznámce', true); return; }
+  for (const title of matches.slice(0, 15)) {
+    await fetch('/api/v6/kanban', {
+      method: 'POST', headers: {'Content-Type': 'application/json'},
+      body: JSON.stringify({ title, tag: 'Z poznámky', priority: 'med', col: 'todo' })
+    });
+  }
+  toast(`Odesláno ${matches.length} úkolů do VaultBoardu`);
 }
 
 async function loadNotes() {
