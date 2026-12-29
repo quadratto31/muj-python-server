@@ -10,13 +10,13 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
   <style>
     __OS_V6_CSS__
-    /* Zajištění průchodnosti kliknutí při zavřených překryvech */
-    .hx-drawer-bg, .hx-modal-bg, .hx-omni-bg {
-      pointer-events: none !important;
-    }
-    .hx-drawer-bg.open, .hx-modal-bg[style*="display: flex"], .hx-omni-bg[style*="display: flex"] {
-      pointer-events: auto !important;
-    }
+    /* Absolutní ochrana klikatelnosti: skryté vrstvy nesmí blokovat myš */
+    .hx-drawer-bg { pointer-events: none !important; opacity: 0; transition: opacity 0.2s; }
+    .hx-drawer-bg.open { pointer-events: auto !important; opacity: 1; display: block !important; }
+    .hx-modal-bg { pointer-events: none !important; }
+    .hx-modal-bg[style*="display: flex"], .hx-modal-bg[style*="display:flex"] { pointer-events: auto !important; }
+    .hx-omni-bg { pointer-events: none !important; }
+    .hx-omni-bg[style*="display: flex"], .hx-omni-bg[style*="display:flex"] { pointer-events: auto !important; }
   </style>
 </head>
 <body onclick="closeAllPopups(event)">
@@ -24,11 +24,12 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
   <div class="hx-grid-bg"></div>
 
   <div class="hx-os">
-    <!-- LEVÝ MACOS / LOXONE DOCK -->
+    <!-- LEVÝ DOCK -->
     <aside class="hx-dock">
       <div class="hx-dock-grp">
         <div class="hx-logo" onclick="openApp('hub')" title="__INSTANCE__">VG</div>
         <button class="hx-dock-btn active" id="dk-hub" data-tip="Loxone × Netflix Hub" onclick="openApp('hub')">🎛️</button>
+        <button class="hx-dock-btn" id="dk-allapps" data-tip="Všechny aplikace (50+)" onclick="openApp('allapps')">⊞</button>
         <button class="hx-dock-btn" id="dk-vfs" data-tip="VFS Explorer 5.0" onclick="openApp('vfs')">📁</button>
         <button class="hx-dock-btn" id="dk-notes" data-tip="VaultNotes Pro" onclick="openApp('notes')">📝</button>
         <button class="hx-dock-btn" id="dk-kanban" data-tip="VaultKanban Úkoly" onclick="openApp('kanban')">📋</button>
@@ -39,7 +40,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
         <button class="hx-dock-btn" id="dk-gallery" data-tip="Photo Gallery" onclick="openApp('gallery')">🖼️</button>
         <div class="hx-dock-sep"></div>
         <button class="hx-dock-btn" id="dk-studio" data-tip="Code & Web Studio" onclick="openApp('studio')">💻</button>
-        <button class="hx-dock-btn" id="dk-toolkit" data-tip="Dev Toolkit (8v1)" onclick="openApp('toolkit')">🧰</button>
+        <button class="hx-dock-btn" id="dk-toolkit" data-tip="Dev Toolkit" onclick="openApp('toolkit')">🧰</button>
         <button class="hx-dock-btn" id="dk-terminal" data-tip="Diagnostic Shell" onclick="openApp('terminal')">⌨️</button>
         <button class="hx-dock-btn" id="dk-admin" data-tip="Uživatelé & Tokeny" onclick="openApp('admin')">👥</button>
       </div>
@@ -51,11 +52,12 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
       </div>
     </aside>
 
-    <!-- HLAVNÍ PRACOVNÍ PLOCHA -->
+    <!-- HLAVNÍ PLOCHA -->
     <div class="hx-main">
       <header class="hx-topbar">
         <div class="hx-top-left">
           <button class="hx-btn hx-btn-sm" onclick="openOmnibar()">🔍 <span style="color:var(--muted);">Hledat...</span> <span class="hx-kbd">Ctrl+K</span></button>
+          <button class="hx-btn hx-btn-sm" onclick="openApp('allapps')" style="color:var(--accent); font-weight:700;">⊞ Všechny aplikace (50+)</button>
           <span class="hx-pill ac mono" id="tb-node">__NODE_ID__</span>
         </div>
 
@@ -76,6 +78,18 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
         __APPS_CORE_HTML__
         __APPS_MEDIA_HTML__
 
+        <!-- ==================== KOMPLETNÍ LAUNCHPAD VŠECH PRODUKTŮ ==================== -->
+        <section class="hx-view" id="v-allapps">
+          <div class="hx-card-hd" style="margin-bottom:16px;">
+            <div>
+              <h2 style="margin:0; font-size:22px;">⊞ Kompletní ekosystém aplikací (50+)</h2>
+              <div style="font-size:12.5px; color:var(--muted);">Každá aplikace běží uvnitř Horizon OS nebo v bezpečném integrovaném okně bez reloadu.</div>
+            </div>
+            <input class="hx-inp" id="allapps-q" placeholder="🔍 Hledat aplikaci..." style="width:260px;" oninput="renderAllApps(this.value)">
+          </div>
+          <div id="allapps-container"></div>
+        </section>
+
         <!-- SEAMLESS IFRAME APP BRIDGE -->
         <div class="hx-frame-wrap" id="hx-frame-wrap">
           <div class="hx-frame-bar">
@@ -89,7 +103,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
         </div>
       </main>
 
-      <!-- TRVALÝ MINI-PLAYER -->
+      <!-- MINI PLAYER -->
       <footer class="hx-miniplayer" id="hx-miniplayer">
         <div style="display:flex; align-items:center; gap:10px; min-width:0;">
           <span class="hx-eq"><i></i><i></i><i></i></span>
@@ -105,7 +119,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- PRAVÝ CONTROL CENTER DRAWER -->
+  <!-- CONTROL CENTER DRAWER -->
   <div class="hx-drawer-bg" id="hx-drawer-bg" onclick="toggleDrawer()"></div>
   <aside class="hx-drawer" id="hx-drawer">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
@@ -133,8 +147,8 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
 
     <div style="font-size:11px; font-weight:800; color:var(--dim); text-transform:uppercase; margin-bottom:8px;">Rychlé moduly</div>
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:14px;">
+      <button class="hx-btn hx-btn-sm" onclick="toggleDrawer(); openApp('allapps')">⊞ Všechny appky</button>
       <button class="hx-btn hx-btn-sm" onclick="toggleDrawer(); openFrameApp('/byos', 'Core & BYOS')">🔗 BYOS</button>
-      <button class="hx-btn hx-btn-sm" onclick="toggleDrawer(); openFrameApp('/tunnels', 'Edge Tunely')">🌐 Tunely</button>
       <button class="hx-btn hx-btn-sm" onclick="toggleDrawer(); openFrameApp('/factory', 'Server Factory')">🏭 Factory</button>
       <button class="hx-btn hx-btn-sm" onclick="toggleDrawer(); openFrameApp('/diagnostics', 'Self-Healing')">🩺 Opravy</button>
     </div>
@@ -151,7 +165,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
   </div>
   <div class="hx-omni-bg" id="hx-omni-bg" onclick="if(event.target===this) closeOmnibar()">
     <div class="hx-omni-box">
-      <input class="hx-omni-inp" id="hx-omni-inp" placeholder="Hledat soubor nebo funkci..." oninput="onOmni(this.value)" onkeydown="omniKey(event)">
+      <input class="hx-omni-inp" id="hx-omni-inp" placeholder="Hledat cokoliv z 50+ aplikací nebo soubory..." oninput="onOmni(this.value)" onkeydown="omniKey(event)">
       <div class="hx-omni-list" id="hx-omni-list"></div>
     </div>
   </div>
@@ -161,6 +175,103 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
     let BOOT = __BOOTSTRAP_JSON__;
     let ACTIVE_APP = 'hub';
     let PREFS = { sound_fx: false, reduce_motion: false };
+
+    // =========================================================================
+    // KOMPLETNÍ SEZNAM VŠECH PRODUKTŮ A APLIKACÍ (50 POLOŽEK)
+    // =========================================================================
+    const ALL_PRODUCTS = [
+      // 1. CLOUD, STORAGE & PRODUKTIVITA
+      { cat: 'Cloud, Data & Produktivita', icon: '🎛️', t: 'Loxone × Netflix Hub', d: 'Centrální přehled, budíky a řady', type: 'app', target: 'hub' },
+      { cat: 'Cloud, Data & Produktivita', icon: '📁', t: 'VFS Explorer 5.0', d: 'Dual-Pane soubory, Quick-Look, 4MB Delta', type: 'app', target: 'vfs' },
+      { cat: 'Cloud, Data & Produktivita', icon: '📝', t: 'VaultNotes Pro Wiki', d: 'Notion-style Markdown editor s náhledem', type: 'app', target: 'notes' },
+      { cat: 'Cloud, Data & Produktivita', icon: '📋', t: 'VaultKanban Úkoly', d: 'Trello/Linear nástěnka s Drag & Drop', type: 'app', target: 'kanban' },
+      { cat: 'Cloud, Data & Produktivita', icon: '📅', t: 'Smart Calendar', d: 'Měsíční plánovač událostí a termínů', type: 'app', target: 'calendar' },
+      { cat: 'Cloud, Data & Produktivita', icon: '💻', t: 'Code & Live Web Studio', d: 'Multi-tab editor kódu a živý náhled', type: 'app', target: 'studio' },
+      { cat: 'Cloud, Data & Produktivita', icon: '🧰', t: 'Dev Toolkit (8v1)', d: 'JSON, Base64, SHA-256, hesla, kalkulačka', type: 'app', target: 'toolkit' },
+      { cat: 'Cloud, Data & Produktivita', icon: '📦', t: '4MB Delta Engine', d: 'Deduplikované nahrávání velkých souborů', type: 'frame', target: '/delta' },
+      { cat: 'Cloud, Data & Produktivita', icon: '🌐', t: 'VaultSwarm P2P Cloud', d: 'Šifrované rozdělení dat na disky přátel (0 Kč)', type: 'frame', target: '/swarm' },
+      { cat: 'Cloud, Data & Produktivita', icon: '⏳', t: 'WORM Time Machine', d: 'Anti-Ransomware časové snímky složek i VFS', type: 'frame', target: '/timemachine' },
+      { cat: 'Cloud, Data & Produktivita', icon: '📸', t: 'Mobilní Fotky Mesh', d: 'Deduplikace fotek s SHA-256 a OCR', type: 'frame', target: '/photos' },
+      { cat: 'Cloud, Data & Produktivita', icon: '📱', t: 'VaultGrid Pocket PWA', d: 'Blesková mobilní webová aplikace', type: 'frame', target: '/pocket' },
+
+      // 2. PC, REMOTE, HARDWARE & SÍŤ
+      { cat: 'PC, Remote, Hardware & Síť', icon: '⚡', t: 'P2P WebRTC Desktop', d: 'Přímé 60 FPS spojení bez zátěže serveru', type: 'frame', target: '/rtc-pc' },
+      { cat: 'PC, Remote, Hardware & Síť', icon: '🖥️', t: 'Moje PC 4.0 (TeamViewer)', d: 'Vzdálená plocha, disky C:\\ D:\\, WoL, PowerShell', type: 'frame', target: '/my-pc' },
+      { cat: 'PC, Remote, Hardware & Síť', icon: '🎮', t: 'Cloud Gaming & Gamepad', d: 'Hraní PC her z mobilu s dotykovým HUDem', type: 'frame', target: '/gaming' },
+      { cat: 'PC, Remote, Hardware & Síť', icon: '⚡', t: 'Universal Continuity', d: 'Mobil ↔ PC schránka (Ctrl+V) a WarpBeam', type: 'frame', target: '/continuity' },
+      { cat: 'PC, Remote, Hardware & Síť', icon: '🆘', t: 'SOS Vzdálená Pomoc', d: 'Podpora rodině jedním odkazem bez instalace', type: 'frame', target: '/sos' },
+      { cat: 'PC, Remote, Hardware & Síť', icon: '🔗', t: 'Core 2.0 & BYOS', d: '1-Klik párování PC 6místným kódem a disky', type: 'frame', target: '/byos' },
+      { cat: 'PC, Remote, Hardware & Síť', icon: '🌐', t: 'Edge HTTPS Tunely', d: 'Reverzní tunely a Zero-Trust RDP Mesh', type: 'frame', target: '/tunnels' },
+      { cat: 'PC, Remote, Hardware & Síť', icon: '🐳', t: 'Docker App Store', d: '1-Klik instalace aplikací na vlastním serveru', type: 'frame', target: '/apps' },
+      { cat: 'PC, Remote, Hardware & Síť', icon: '🤖', t: 'Arduino Uno Hardware Hub', d: 'Fyzické servo, RGB maják a panic tlačítko', type: 'frame', target: '/hardware' },
+      { cat: 'PC, Remote, Hardware & Síť', icon: '🪟', t: 'Klasický OS Desktop', d: 'Plovoucí okna a plocha s Dockem', type: 'frame', target: '/desktop' },
+
+      // 3. AI, MÉDIA, KINO & VR
+      { cat: 'AI, Média, Kino & VR', icon: '🤖', t: 'VaultGrid AI Studio', d: 'Chat s LLM (Groq Llama 3.3 / Gemini / Ollama)', type: 'frame', target: '/ai' },
+      { cat: 'AI, Média, Kino & VR', icon: '👁️', t: 'VaultAstra Kamera AI', d: 'AI učitel s kamerou a generátor kartiček', type: 'frame', target: '/astra' },
+      { cat: 'AI, Média, Kino & VR', icon: '✨', t: 'VaultGenie Prezentace', d: '1-Klik generátor prezentací na zadané téma', type: 'frame', target: '/genie' },
+      { cat: 'AI, Média, Kino & VR', icon: '🎵', t: 'VaultBeats Audio Player', d: 'Přehrávač hudby na pozadí s vizualizérem', type: 'app', target: 'music' },
+      { cat: 'AI, Média, Kino & VR', icon: '🎬', t: 'VaultFlix Cinema (App)', d: 'Vestavěný přehrávač filmů ze VFS', type: 'app', target: 'cinema' },
+      { cat: 'AI, Média, Kino & VR', icon: '🍿', t: 'Cinema PRO & 3D Sál', d: 'Synchronní Watch Party s přáteli a Ambilight', type: 'frame', target: '/cinema' },
+      { cat: 'AI, Média, Kino & VR', icon: '📺', t: 'Smart TV Režim', d: '10-Foot rozhraní pro televizní ovladač', type: 'frame', target: '/tv' },
+      { cat: 'AI, Média, Kino & VR', icon: '🎞️', t: 'Watch Party Classic', d: 'Původní společná kino místnost', type: 'frame', target: '/watch' },
+      { cat: 'AI, Média, Kino & VR', icon: '🥽', t: 'Horizon Pro 3D VR OS', d: '3D VR prostorová plocha s MediaPipe rukama', type: 'frame', target: '/vr' },
+      { cat: 'AI, Média, Kino & VR', icon: '🖼️', t: 'Photo Gallery & Lightbox', d: 'Rychlý prohlížeč všech fotek a obrázků', type: 'app', target: 'gallery' },
+      { cat: 'AI, Média, Kino & VR', icon: '🎥', t: 'VaultGrid Meet', d: 'Neomezené WebRTC videohovory bez limitů', type: 'frame', target: '/meet' },
+
+      // 4. BYZNYS, FINANCE & MARKETING
+      { cat: 'Byznys, Finance & Růst', icon: '🏪', t: 'VaultCommerce 2.0 (QR)', d: 'E-Shop ze složky VFS, 0% provize a SPAYD QR', type: 'frame', target: '/shop' },
+      { cat: 'Byznys, Finance & Růst', icon: '🛒', t: 'VaultStore Classic', d: 'Původní obchod a Stripe integrace', type: 'frame', target: '/commerce' },
+      { cat: 'Byznys, Finance & Růst', icon: '💸', t: 'VaultSplit & Záruky', d: 'Rozpočítání výdajů s QR a hlídač smluv', type: 'frame', target: '/split' },
+      { cat: 'Byznys, Finance & Růst', icon: '🔗', t: 'VaultBio & Rezervace', d: 'Linktree vizitka + online kalendář termínů', type: 'frame', target: '/bio-admin' },
+      { cat: 'Byznys, Finance & Růst', icon: '🤝', t: 'B2B Partners & White-Label', d: 'Provizní program pro servisy a vlastní logo', type: 'frame', target: '/partners' },
+      { cat: 'Byznys, Finance & Růst', icon: '🎁', t: 'Pozvánky & Bonusy (+GB)', d: 'Referral program a odznaky Titan Founder', type: 'frame', target: '/growth' },
+      { cat: 'Byznys, Finance & Růst', icon: '🌟', t: 'Veřejný Web (/welcome)', d: 'Kalkulačka úspor a registrace za 10 s', type: 'ext', target: '/welcome' },
+
+      // 5. BEZPEČNOST, SYSTÉM & STAŽENÍ
+      { cat: 'Bezpečnost, Systém & Stažení', icon: '🔐', t: 'VaultPass Trezor', d: 'AES-256-GCM hesla, PINy a nouzové dědictví', type: 'frame', target: '/pass' },
+      { cat: 'Bezpečnost, Systém & Stažení', icon: '🛡️', t: 'Security Shield A+', d: 'WAF firewall, IP bany a Mozilla A+ hlavičky', type: 'frame', target: '/security' },
+      { cat: 'Bezpečnost, Systém & Stažení', icon: '🏭', t: 'Server Factory', d: 'Autonomní expedice nových serverových uzlů', type: 'frame', target: '/factory' },
+      { cat: 'Bezpečnost, Systém & Stažení', icon: '🩺', t: 'Self-Healing Diagnostika', d: 'Samoopravný strážce a Windows .reg opravy', type: 'frame', target: '/diagnostics' },
+      { cat: 'Bezpečnost, Systém & Stažení', icon: '⌨️', t: 'Diagnostic Shell', d: 'Příkazová řádka (help, stats, db, delta...)', type: 'app', target: 'terminal' },
+      { cat: 'Bezpečnost, Systém & Stažení', icon: '👥', t: 'Uživatelé & Tokeny', d: 'RBAC správa rolí a klíče pro agenty', type: 'app', target: 'admin' },
+      { cat: 'Bezpečnost, Systém & Stažení', icon: '📈', t: 'Status Portál', d: 'Veřejná stavová stránka dostupnosti', type: 'frame', target: '/status' },
+      { cat: 'Bezpečnost, Systém & Stažení', icon: '📖', t: 'Centrum návodů', d: 'Uživatelská dokumentace a tipy', type: 'frame', target: '/guides' },
+      { cat: 'Bezpečnost, Systém & Stažení', icon: '⬇️', t: 'Windows 11 Setup (.EXE)', d: 'Virtuální disk V:\\ a tray agent', type: 'ext', target: '/api/agent/download-exe' },
+      { cat: 'Bezpečnost, Systém & Stažení', icon: '📱', t: 'Android & TV (.APK)', d: 'Mobilní a televizní instalační balíček', type: 'ext', target: '/api/agent/download-apk' }
+    ];
+
+    function launchProduct(p) {
+      if (!p) return;
+      if (p.type === 'app') openApp(p.target);
+      else if (p.type === 'frame') openFrameApp(p.target, p.t);
+      else window.open(p.target, '_blank');
+    }
+
+    function renderAllApps(q) {
+      q = (q || '').trim().toLowerCase();
+      const filtered = ALL_PRODUCTS.filter(p => !q || p.t.toLowerCase().includes(q) || p.d.toLowerCase().includes(q) || p.cat.toLowerCase().includes(q));
+      const cats = [...new Set(filtered.map(p => p.cat))];
+      const box = document.getElementById('allapps-container');
+      if (!box) return;
+      box.innerHTML = cats.map(c => {
+        const items = filtered.filter(p => p.cat === c);
+        return `<div class="lx-hd" style="margin-top:16px;"><div class="lx-title">${esc(c)} <span class="hx-pill ac">${items.length}</span></div></div>
+          <div class="lx-grid" style="grid-template-columns:repeat(auto-fill,minmax(235px,1fr)); margin-bottom:14px;">
+            ${items.map(p => {
+              const idx = ALL_PRODUCTS.indexOf(p);
+              return `<div class="lx-tile" onmousemove="hxSpot(event, this)" onclick="launchProduct(ALL_PRODUCTS[${idx}])" style="padding:15px;">
+                <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px;">
+                  <span style="font-size:24px;">${p.icon}</span>
+                  <span class="hx-pill ${p.type==='app'?'ok':(p.type==='frame'?'ac':'')}">${p.type==='app'?'NATIVE':(p.type==='frame'?'IN-OS':'EXT')}</span>
+                </div>
+                <strong style="font-size:13.5px; display:block;">${esc(p.t)}</strong>
+                <div style="font-size:11.5px; color:var(--muted); margin-top:2px; line-height:1.4;">${esc(p.d)}</div>
+              </div>`;
+            }).join('')}
+          </div>`;
+      }).join('') || '<div class="hx-card" style="color:var(--dim);">Žádná aplikace neodpovídá hledání.</div>';
+    }
 
     function esc(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
     function fmtBytes(n) {
@@ -251,6 +362,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
       
       try {
         if (id === 'hub' && typeof renderHub === 'function') renderHub();
+        else if (id === 'allapps') renderAllApps(document.getElementById('allapps-q')?.value || '');
         else if (id === 'vfs' && typeof renderVfs === 'function') renderVfs();
         else if (id === 'notes' && typeof loadNotes === 'function') loadNotes();
         else if (id === 'kanban' && typeof loadKanban === 'function') loadKanban();
@@ -259,7 +371,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
         else if (id === 'studio' && typeof renderStSel === 'function') renderStSel();
         else if (id === 'admin' && typeof renderAdmin === 'function') renderAdmin();
       } catch (err) {
-        console.warn('App open hook error:', err);
+        console.warn('App open hook:', err);
       }
     }
 
@@ -289,7 +401,8 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
         if (r.ok) {
           BOOT = await r.json();
           if (typeof renderHub === 'function') renderHub();
-          if (ACTIVE_APP === 'vfs' && typeof renderVfs === 'function') renderVfs();
+          if (ACTIVE_APP === 'allapps') renderAllApps(document.getElementById('allapps-q')?.value || '');
+          else if (ACTIVE_APP === 'vfs' && typeof renderVfs === 'function') renderVfs();
           else if (ACTIVE_APP === 'admin' && typeof renderAdmin === 'function') renderAdmin();
         }
       } catch (e) {}
@@ -328,7 +441,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
       }
     }
 
-    // OMNIBAR
+    // OMNIBAR — VŠECH 50 POLOŽEK
     let OMNI = [], OMNI_I = 0;
     function openOmnibar() {
       document.getElementById('hx-omni-bg').style.display = 'flex';
@@ -339,33 +452,15 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
 
     function onOmni(q) {
       q = (q || '').trim().toLowerCase();
-      const base = [
-        { icon: '🎛️', t: 'Loxone × Netflix Hub', fn: () => openApp('hub') },
-        { icon: '📁', t: 'VFS Explorer 5.0', fn: () => openApp('vfs') },
-        { icon: '📝', t: 'VaultNotes Pro Wiki', fn: () => openApp('notes') },
-        { icon: '📋', t: 'VaultKanban Úkoly', fn: () => openApp('kanban') },
-        { icon: '📅', t: 'Smart Calendar', fn: () => openApp('calendar') },
-        { icon: '🎵', t: 'VaultBeats Audio Player', fn: () => openApp('music') },
-        { icon: '🎬', t: 'VaultFlix Cinema', fn: () => openApp('cinema') },
-        { icon: '🖼️', t: 'Photo Gallery', fn: () => openApp('gallery') },
-        { icon: '💻', t: 'Code & Web Studio', fn: () => openApp('studio') },
-        { icon: '🧰', t: 'Dev Toolkit', fn: () => openApp('toolkit') },
-        { icon: '⌨️', t: 'Diagnostic Shell', fn: () => openApp('terminal') },
-        { icon: '👥', t: 'Uživatelé & Tokeny', fn: () => openApp('admin') },
-        { icon: '⚡', t: 'P2P WebRTC Desktop (60 FPS)', fn: () => openFrameApp('/rtc-pc', 'WebRTC Desktop') },
-        { icon: '🤖', t: 'VaultGrid AI Studio', fn: () => openFrameApp('/ai', 'AI Studio') },
-        { icon: '🔐', t: 'VaultPass Trezor hesel', fn: () => openFrameApp('/pass', 'VaultPass') },
-        { icon: '🏪', t: 'VaultCommerce 2.0 (E-Shop)', fn: () => openFrameApp('/shop', 'E-Shop 2.0') },
-        { icon: '🏭', t: 'Server Factory', fn: () => openFrameApp('/factory', 'Server Factory') },
-        { icon: '🩺', t: 'Self-Healing Diagnostika', fn: () => openFrameApp('/diagnostics', 'Self-Healing') }
-      ];
-      OMNI = base.filter(x => !q || x.t.toLowerCase().includes(q));
+      OMNI = ALL_PRODUCTS.filter(p => !q || p.t.toLowerCase().includes(q) || p.d.toLowerCase().includes(q) || p.cat.toLowerCase().includes(q))
+        .map(p => ({ icon: p.icon, t: p.t, d: p.d, fn: () => launchProduct(p) }));
       (BOOT.files || []).filter(f => !f.trashed && (!q || f.name.toLowerCase().includes(q))).slice(0, 6).forEach(f => {
-        OMNI.push({ icon: '📄', t: f.name, fn: () => { if (typeof openQuickLook === 'function') openQuickLook(f.id); } });
+        OMNI.push({ icon: '📄', t: f.name, d: 'Soubor VFS', fn: () => { if (typeof openQuickLook === 'function') openQuickLook(f.id); } });
       });
+      OMNI = OMNI.slice(0, 20);
       OMNI_I = 0;
       document.getElementById('hx-omni-list').innerHTML = OMNI.map((it, i) =>
-        `<div class="hx-omni-row ${i===0?'sel':''}" onclick="runOmni(${i})"><span>${it.icon} <strong>${esc(it.t)}</strong></span><span class="hx-kbd">Enter</span></div>`
+        `<div class="hx-omni-row ${i===0?'sel':''}" onclick="runOmni(${i})"><div>${it.icon} <strong>${esc(it.t)}</strong><div style="font-size:11px;color:var(--muted);">${esc(it.d||'')}</div></div><span class="hx-kbd">Enter</span></div>`
       ).join('');
     }
 
@@ -407,6 +502,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
 </body>
 </html>
 """
+
 
 def register_os_v6_shell(app, ctx: Dict[str, Any]) -> None:
     return None
