@@ -1,0 +1,25 @@
+name: VaultGrid Guardian & Code Quality
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  inspect:
+    name: System Integrity & Syntax Check
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Stáhnout repozitář
+        uses: actions/checkout@v4
+
+      - name: Nastavit Python
+        uses: setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Spustit VaultGrid Guardian
+        run: |
+          python scripts/guardian.py
