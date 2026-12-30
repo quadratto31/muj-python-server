@@ -381,9 +381,8 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
                 updated_at TEXT NOT NULL
             )
         """)
-        # Bezpečná auto-migrace pro starší tabulky
         existing_cols = {r["name"] for r in conn.execute("PRAGMA table_info(media_meta)").fetchall()}
-        migrations = [
+        for col_name, col_def in (
             ("age_rating", "INTEGER DEFAULT 0"),
             ("kids_safe", "INTEGER DEFAULT 0"),
             ("intro_start", "INTEGER DEFAULT 0"),
@@ -392,8 +391,7 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
             ("director", "TEXT DEFAULT ''"),
             ("cast_json", "TEXT DEFAULT '[]'"),
             ("trailer_url", "TEXT DEFAULT ''"),
-        ]
-        for col_name, col_def in migrations:
+        ):
             if col_name not in existing_cols:
                 conn.execute(f"ALTER TABLE media_meta ADD COLUMN {col_name} {col_def}")
 
@@ -421,29 +419,27 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
         conn.commit()
         return conn
 
-    def _active_profile(request: Request, user: Dict[str, Any]) -> Dict[str, Any]:
+    def _active_profile(request: Request, user: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         if hasattr(app.state, "get_active_profile"):
-            try:
-                p = app.state.get_active_profile(request, user)
-                if p:
-                    return p
-            except Exception:
-                pass
+            return app.state.get_active_profile(request, user)
         return {
             "id": f"u_{user['username'].lower()}",
             "name": user.get("display_name") or user["username"],
-            "role": "parent",
-            "max_rating": 18,
-            "kids_mode": False,
-            "can_upload_media": True,
-            "can_manage_family": True,
-            "bedtime_locked": False,
-            "limit_reached": False,
+            "role": "parent", "max_rating": 18, "kids_mode": False,
+            "can_upload_media": True, "can_manage_family": True,
+            "bedtime_locked": False, "limit_reached": False,
+            "family_owner": user["username"].lower(),
         }
 
-    def _require_media_admin(request: Request) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+    def _require_profile(request: Request) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         u = require_user(request)
         prof = _active_profile(request, u)
+        if not prof:
+            raise HTTPException(status_code=403, detail="Vyžadován výběr profilu na /profiles")
+        return u, prof
+
+    def _require_media_admin(request: Request) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        u, prof = _require_profile(request)
         if not (prof.get("can_upload_media") or prof.get("can_manage_family")):
             raise HTTPException(status_code=403, detail="Přístup pouze pro hlavního rodiče nebo správce médií.")
         return u, prof
@@ -474,10 +470,12 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
 
     def _scan_library(u: Dict[str, Any], prof: Dict[str, Any], apply_parental_filter: bool = True) -> Dict[str, Any]:
         import main as _m
+        fam_owner = prof.get("family_owner", "")
         can_access = getattr(_m, "can_access_item", lambda usr, it: True)
         all_files = [
             f for f in STATE.get("files", [])
-            if f.get("type") == "file" and not f.get("trashed") and not f.get("encrypted") and can_access(u, f)
+            if f.get("type") == "file" and not f.get("trashed") and not f.get("encrypted")
+            and (bool(fam_owner) or can_access(u, f))
         ]
 
         folder_images: Dict[Optional[str], List[Dict[str, Any]]] = {}
@@ -534,11 +532,8 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
 
                 if parsed["kind"] == "movie":
                     movies.append({
-                        "file_id": f["id"],
-                        "media_key": mkey,
-                        "kind": "movie",
-                        "filename": f["name"],
-                        "folder": fpath,
+                        "file_id": f["id"], "media_key": mkey, "kind": "movie",
+                        "filename": f["name"], "folder": fpath,
                         "title": meta.get("title") or parsed["title"],
                         "year": meta.get("year") or parsed.get("year"),
                         "overview": meta.get("overview") or "",
@@ -550,22 +545,19 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
                         "cast": meta.get("cast") or [],
                         "trailer_url": meta.get("trailer_url") or "",
                         "tmdb_id": meta.get("tmdb_id"),
-                        "age_rating": age_rating,
-                        "kids_safe": kids_safe,
+                        "age_rating": age_rating, "kids_safe": kids_safe,
                         "intro_start": int(meta.get("intro_start") or 0),
                         "intro_end": int(meta.get("intro_end") or 0),
                         "credits_start": int(meta.get("credits_start") or 0),
                         "badges": parsed["badges"],
                         "size_bytes": int(f.get("size_bytes", 0)),
                         "stream_url": f"/api/media/stream/{f['id']}",
-                        "subtitles": subs,
-                        "progress": prog,
+                        "subtitles": subs, "progress": prog,
                         "created_at": f.get("created_at") or "",
                     })
                 else:
                     sh = series_map.setdefault(mkey, {
-                        "media_key": mkey,
-                        "kind": "tv",
+                        "media_key": mkey, "kind": "tv",
                         "title": meta.get("title") or parsed["show_title"],
                         "year": meta.get("year") or parsed.get("year"),
                         "overview": meta.get("overview") or "",
@@ -577,26 +569,19 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
                         "cast": meta.get("cast") or [],
                         "trailer_url": meta.get("trailer_url") or "",
                         "tmdb_id": meta.get("tmdb_id"),
-                        "age_rating": age_rating,
-                        "kids_safe": kids_safe,
+                        "age_rating": age_rating, "kids_safe": kids_safe,
                         "intro_start": int(meta.get("intro_start") or 0),
                         "intro_end": int(meta.get("intro_end") or 0),
-                        "seasons": {},
-                        "episodes_count": 0,
-                        "watched_count": 0,
+                        "seasons": {}, "episodes_count": 0, "watched_count": 0,
                         "created_at": f.get("created_at") or "",
                     })
                     ep_obj = {
-                        "file_id": f["id"],
-                        "filename": f["name"],
-                        "season": parsed["season"],
-                        "episode": parsed["episode"],
-                        "title": parsed["title"],
-                        "badges": parsed["badges"],
+                        "file_id": f["id"], "filename": f["name"],
+                        "season": parsed["season"], "episode": parsed["episode"],
+                        "title": parsed["title"], "badges": parsed["badges"],
                         "size_bytes": int(f.get("size_bytes", 0)),
                         "stream_url": f"/api/media/stream/{f['id']}",
-                        "subtitles": subs,
-                        "progress": prog,
+                        "subtitles": subs, "progress": prog,
                         "intro_start": int(meta.get("intro_start") or 0),
                         "intro_end": int(meta.get("intro_end") or 0),
                         "created_at": f.get("created_at") or "",
@@ -617,13 +602,9 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
                 cover_url = meta.get("poster_url") or (f"/api/media/stream/{cover_file['id']}" if cover_file else "")
 
                 tr_obj = {
-                    "file_id": f["id"],
-                    "media_key": akey,
-                    "title": parsed["title"],
-                    "artist": parsed["artist"],
-                    "album": parsed["album"],
-                    "track_no": parsed["track_no"],
-                    "codec": parsed["codec"],
+                    "file_id": f["id"], "media_key": akey,
+                    "title": parsed["title"], "artist": parsed["artist"], "album": parsed["album"],
+                    "track_no": parsed["track_no"], "codec": parsed["codec"],
                     "size_bytes": int(f.get("size_bytes", 0)),
                     "stream_url": f"/api/media/stream/{f['id']}",
                     "cover_url": cover_url,
@@ -660,28 +641,22 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
         series_list.sort(key=lambda s: s.get("title", "").lower())
         albums_list.sort(key=lambda a: (a.get("artist", "").lower(), a.get("title", "").lower()))
 
-        return {
-            "movies": movies,
-            "series": series_list,
-            "albums": albums_list,
-            "tracks": tracks_all,
-            "tmdb_configured": bool(_tmdb_key()),
-        }
+        return {"movies": movies, "series": series_list, "albums": albums_list, "tracks": tracks_all, "tmdb_configured": bool(_tmdb_key())}
 
     # ==================== STREAMING & TITULKY & TEXTY ====================
     @router.get("/api/media/stream/{file_id}")
     def media_stream(file_id: str, request: Request):
         import main as _m
-        u = require_user(request)
-        prof = _active_profile(request, u)
+        u, prof = _require_profile(request)
         if not prof.get("can_manage_family") and (prof.get("bedtime_locked") or prof.get("limit_reached")):
             raise HTTPException(status_code=403, detail="Přehrávání uzamčeno rodičovskou kontrolou")
 
         item = next((f for f in STATE.get("files", []) if f["id"] == file_id and f.get("type") == "file"), None)
         if not item:
             raise HTTPException(status_code=404, detail="Médium nenalezeno")
+        fam_owner = prof.get("family_owner", "")
         can_access = getattr(_m, "can_access_item", lambda usr, it: True)
-        if not can_access(u, item):
+        if not fam_owner and not can_access(u, item):
             raise HTTPException(status_code=403)
         if item.get("is_delta"):
             return RedirectResponse(url=f"/api/delta/stream/{file_id}", status_code=307)
@@ -699,12 +674,7 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
         return Response(content=convert_to_vtt(_read_item_bytes(item), offset_sec=offset), media_type="text/vtt; charset=utf-8")
 
     @router.post("/api/media/subtitles/upload")
-    async def media_subtitle_upload(
-        request: Request,
-        video_file_id: str = Form(...),
-        lang: str = Form("cs"),
-        file: UploadFile = File(...),
-    ):
+    async def media_subtitle_upload(request: Request, video_file_id: str = Form(...), lang: str = Form("cs"), file: UploadFile = File(...)):
         import main as _m
         u, _ = _require_media_admin(request)
         vid = next((f for f in STATE.get("files", []) if f["id"] == video_file_id and f.get("type") == "file"), None)
@@ -763,8 +733,7 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
     # ==================== KNIHOVNA, DOMŮ, PROGRESS, WATCHLIST ====================
     @router.get("/api/media/home")
     def media_home(request: Request):
-        u = require_user(request)
-        prof = _active_profile(request, u)
+        u, prof = _require_profile(request)
         lib = _scan_library(u, prof, apply_parental_filter=True)
         movies, series, albums = lib["movies"], lib["series"], lib["albums"]
 
@@ -813,8 +782,7 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
             hero = {
                 "kind": "movie", "media_key": m0["media_key"], "file_id": m0["file_id"],
                 "title": m0["title"], "subtitle": m0.get("overview") or f"{m0.get('year') or ''} • {' '.join(m0.get('badges',[]))}",
-                "poster_url": m0.get("poster_url") or "", "backdrop_url": m0.get("backdrop_url") or "",
-                "rating": m0.get("rating") or 0,
+                "poster_url": m0.get("poster_url") or "", "backdrop_url": m0.get("backdrop_url") or "", "rating": m0.get("rating") or 0,
             }
         elif series:
             s0 = series[0]
@@ -822,8 +790,7 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
             hero = {
                 "kind": "tv", "media_key": s0["media_key"], "file_id": first_ep["file_id"] if first_ep else "",
                 "title": s0["title"], "subtitle": s0.get("overview") or f"{s0['seasons_count']} řad • {s0['episodes_count']} epizod",
-                "poster_url": s0.get("poster_url") or "", "backdrop_url": s0.get("backdrop_url") or "",
-                "rating": s0.get("rating") or 0,
+                "poster_url": s0.get("poster_url") or "", "backdrop_url": s0.get("backdrop_url") or "", "rating": s0.get("rating") or 0,
             }
 
         scope_key = _profile_scope_key(prof)
@@ -833,27 +800,16 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
                 c["items"] = json.loads(c.get("items_json") or "[]")
 
         return {
-            "ok": True,
-            "active_profile": prof,
-            "hero": hero,
-            "continue_watching": continue_watching[:12],
-            "up_next": up_next[:12],
-            "recent_movies": movies[:18],
-            "recent_series": series[:18],
-            "recent_albums": albums[:18],
-            "collections": cols,
-            "tmdb_configured": lib["tmdb_configured"],
-            "stats": {
-                "movies": len(movies), "series": len(series),
-                "episodes": sum(s["episodes_count"] for s in series),
-                "albums": len(albums), "tracks": len(lib["tracks"]),
-            },
+            "ok": True, "active_profile": prof, "hero": hero,
+            "continue_watching": continue_watching[:12], "up_next": up_next[:12],
+            "recent_movies": movies[:18], "recent_series": series[:18], "recent_albums": albums[:18],
+            "collections": cols, "tmdb_configured": lib["tmdb_configured"],
+            "stats": {"movies": len(movies), "series": len(series), "episodes": sum(s["episodes_count"] for s in series), "albums": len(albums), "tracks": len(lib["tracks"])},
         }
 
     @router.get("/api/media/library")
     def media_library(request: Request):
-        u = require_user(request)
-        prof = _active_profile(request, u)
+        u, prof = _require_profile(request)
         lib = _scan_library(u, prof, apply_parental_filter=True)
         scope_key = _profile_scope_key(prof)
         with _get_conn() as conn:
@@ -866,8 +822,7 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
 
     @router.post("/api/media/progress")
     async def media_save_progress(request: Request):
-        u = require_user(request)
-        prof = _active_profile(request, u)
+        _, prof = _require_profile(request)
         body = await request.json()
         fid = str(body.get("file_id") or "").strip()
         pos = max(0.0, float(body.get("position") or 0.0))
@@ -889,8 +844,7 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
 
     @router.post("/api/media/watched")
     async def media_toggle_watched(request: Request):
-        u = require_user(request)
-        prof = _active_profile(request, u)
+        _, prof = _require_profile(request)
         body = await request.json()
         file_ids = body.get("file_ids") or ([body.get("file_id")] if body.get("file_id") else [])
         watched = 1 if body.get("watched", True) else 0
@@ -913,8 +867,7 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
 
     @router.post("/api/media/collection/toggle")
     async def media_collection_toggle(request: Request):
-        u = require_user(request)
-        prof = _active_profile(request, u)
+        _, prof = _require_profile(request)
         body = await request.json()
         cname = str(body.get("name") or "Můj seznam").strip()[:60]
         kind = str(body.get("kind") or "watchlist")
@@ -927,15 +880,12 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
             if row:
                 items = json.loads(row["items_json"] or "[]")
                 if item_key in items:
-                    items.remove(item_key)
-                    added = False
+                    items.remove(item_key); added = False
                 else:
-                    items.append(item_key)
-                    added = True
+                    items.append(item_key); added = True
                 conn.execute("UPDATE media_collections SET items_json=? WHERE id=?", (json.dumps(items), row["id"]))
             else:
-                items = [item_key]
-                added = True
+                items = [item_key]; added = True
                 conn.execute(
                     "INSERT INTO media_collections (id, owner, name, kind, items_json, created_at) VALUES (?,?,?,?,?,?)",
                     (f"col_{uuid.uuid4().hex[:8]}", scope_key, cname, kind, json.dumps(items), now_iso()),
@@ -1006,8 +956,7 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
                     age_rating, kids_safe,
                     int(body.get("intro_start") or 0), int(body.get("intro_end") or 0), int(body.get("credits_start") or 0),
                     str(body.get("director") or extra.get("director") or "")[:120],
-                    json.dumps(cast, ensure_ascii=False),
-                    str(body.get("trailer_url") or extra.get("trailer_url") or "")[:300],
+                    json.dumps(cast, ensure_ascii=False), str(body.get("trailer_url") or extra.get("trailer_url") or "")[:300],
                     now_iso(),
                 ),
             )
@@ -1076,7 +1025,7 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
         if not u:
             return RedirectResponse(url="/", status_code=302)
         prof = _active_profile(request, u)
-        if not (prof.get("can_upload_media") or prof.get("can_manage_family")):
+        if not prof or not (prof.get("can_upload_media") or prof.get("can_manage_family")):
             return RedirectResponse(url="/profiles?next=/media/studio", status_code=302)
         return HTMLResponse(MEDIA_STUDIO_HTML)
 
@@ -1128,7 +1077,6 @@ MEDIA_STUDIO_HTML = r"""<!DOCTYPE html>
     </div>
 
     <div class="grid-2">
-      <!-- NAHRÁVÁNÍ (4MB DELTA ENGINE) -->
       <div class="card">
         <h3 style="margin:0 0 10px;">Nahrát nové filmy, seriály, hudbu & .SRT</h3>
         <p style="font-size:12.5px; color:var(--muted); margin:0 0 12px;">Soubory nad 20 MB běží po 4MB blocích. Pro pohádky vytvoř složku např. <span class="mono">Pohádky</span> a soubory dostanou automaticky označení Pro děti.</p>
@@ -1147,7 +1095,6 @@ MEDIA_STUDIO_HTML = r"""<!DOCTYPE html>
         </div>
       </div>
 
-      <!-- PŘEHLED KNIHOVNY & STATISTIKY -->
       <div class="card">
         <h3 style="margin:0 0 12px;">Přehled knihovny</h3>
         <div id="st-kpis" style="display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-bottom:14px;"></div>
@@ -1157,7 +1104,6 @@ MEDIA_STUDIO_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- MODÁL PRO ÚPRAVU VĚKU, SKIP INTRO, TMDB & TITULKŮ -->
   <div class="modal-bg" id="ed-bg" onclick="if(event.target===this)this.classList.remove('open')">
     <div class="modal" id="ed-box"></div>
   </div>
@@ -1168,10 +1114,7 @@ MEDIA_STUDIO_HTML = r"""<!DOCTYPE html>
     function fmtB(n) { return (n/(1024*1024*1024)>=1 ? (n/(1024*1024*1024)).toFixed(2)+' GB' : (n/(1024*1024)).toFixed(1)+' MB'); }
 
     async function load() {
-      const [ov, boot] = await Promise.all([
-        (await fetch('/api/media/studio/overview')).json(),
-        (await fetch('/api/bootstrap')).json()
-      ]);
+      const [ov, boot] = await Promise.all([(await fetch('/api/media/studio/overview')).json(), (await fetch('/api/bootstrap')).json()]);
       DATA = ov;
       const flds = (boot.files || []).filter(f => f.type === 'folder' && !f.trashed);
       document.getElementById('up-folder').innerHTML = '<option value="">Kořen (/)</option>' + flds.map(f=>`<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('');
@@ -1213,17 +1156,13 @@ MEDIA_STUDIO_HTML = r"""<!DOCTYPE html>
         ${DATA.tmdb_configured ? `<div style="display:flex;gap:6px;margin-bottom:8px;"><input class="inp" id="tm-q" value="${esc(it.title)}" style="margin:0;"><button class="btn btn-pri" onclick="findTmdb('${esc(mkey)}','${esc(it.kind)}')">TMDB</button></div><div id="tm-out" style="max-height:140px;overflow:auto;margin-bottom:8px;"></div>` : ''}
         <label style="font-size:11px;color:var(--muted);">Název</label><input class="inp" id="e-title" value="${esc(it.title)}">
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <div><label style="font-size:11px;color:var(--muted);">Věkový limit</label>
-            <select class="sel" id="e-age">
-              ${[0,6,12,15,18].map(v => `<option value="${v}" ${it.age_rating===v?'selected':''}>${v}+ let</option>`).join('')}
-            </select>
-          </div>
+          <div><label style="font-size:11px;color:var(--muted);">Věkový limit</label><select class="sel" id="e-age">${[0,6,12,15,18].map(v => `<option value="${v}" ${it.age_rating===v?'selected':''}>${v}+ let</option>`).join('')}</select></div>
           <div><label style="font-size:11px;color:var(--muted);">Rok</label><input class="inp" id="e-year" value="${it.year||''}"></div>
         </div>
         <label style="display:flex;align-items:center;gap:8px;margin-bottom:10px;cursor:pointer;"><input type="checkbox" id="e-kids" ${it.kids_safe?'checked':''}> Označit jako bezpečné pro děti (Kids Safe)</label>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-          <div><label style="font-size:11px;color:var(--muted);">Skip Intro OD (sekund)</label><input class="inp mono" id="e-is" type="number" value="${it.intro_start||0}"></div>
-          <div><label style="font-size:11px;color:var(--muted);">Skip Intro DO (sekund)</label><input class="inp mono" id="e-ie" type="number" value="${it.intro_end||0}"></div>
+          <div><label style="font-size:11px;color:var(--muted);">Skip Intro OD (s)</label><input class="inp mono" id="e-is" type="number" value="${it.intro_start||0}"></div>
+          <div><label style="font-size:11px;color:var(--muted);">Skip Intro DO (s)</label><input class="inp mono" id="e-ie" type="number" value="${it.intro_end||0}"></div>
         </div>
         <label style="font-size:11px;color:var(--muted);">Plakát URL</label><input class="inp" id="e-post" value="${esc(it.poster_url||'')}">
         <label style="font-size:11px;color:var(--muted);">Pozadí URL</label><input class="inp" id="e-back" value="${esc(it.backdrop_url||'')}">
@@ -1244,15 +1183,13 @@ MEDIA_STUDIO_HTML = r"""<!DOCTYPE html>
     async function pickTmdb(mkey, kind, i) {
       const r = window._TRES[i];
       await fetch('/api/media/meta', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({media_key:mkey, kind, ...r}) });
-      document.getElementById('ed-bg').classList.remove('open');
-      load();
+      document.getElementById('ed-bg').classList.remove('open'); load();
     }
     async function saveItem(mkey, kind) {
       await fetch('/api/media/meta', {
         method:'POST', headers:{'Content-Type':'application/json'},
         body:JSON.stringify({
-          media_key:mkey, kind,
-          title:document.getElementById('e-title').value,
+          media_key:mkey, kind, title:document.getElementById('e-title').value,
           year:document.getElementById('e-year').value || null,
           age_rating:Number(document.getElementById('e-age').value),
           kids_safe:document.getElementById('e-kids').checked,
@@ -1263,8 +1200,7 @@ MEDIA_STUDIO_HTML = r"""<!DOCTYPE html>
           overview:document.getElementById('e-ov').value
         })
       });
-      document.getElementById('ed-bg').classList.remove('open');
-      load();
+      document.getElementById('ed-bg').classList.remove('open'); load();
     }
     async function autoEnrich() {
       const r = await fetch('/api/media/auto-enrich', { method:'POST' });
@@ -1273,8 +1209,7 @@ MEDIA_STUDIO_HTML = r"""<!DOCTYPE html>
     }
     async function delFile(fid) {
       if (!confirm('Přesunout soubor do koše?')) return;
-      await fetch('/api/media/file/' + encodeURIComponent(fid), { method:'DELETE' });
-      load();
+      await fetch('/api/media/file/' + encodeURIComponent(fid), { method:'DELETE' }); load();
     }
     async function mkFld() {
       const name = document.getElementById('up-new-fld').value.trim(); if (!name) return;
