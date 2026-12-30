@@ -26,6 +26,7 @@ APPS_CORE_HTML = r"""
     <div class="nf-hero-actions" style="display:flex; gap:9px; flex-wrap:wrap;">
       <button class="hx-btn hx-btn-lox" style="padding:10px 18px;" onclick="openApp('vfs')">Otevřít VaultDrive</button>
       <button class="hx-btn hx-btn-pri" style="padding:10px 18px;" onclick="openFrameApp('/rtc-pc', 'VaultRemote P2P Desktop')">VaultRemote P2P</button>
+      <a class="hx-btn" style="padding:10px 14px; border-color:rgba(229,160,13,0.45); color:#FBBF24;" href="/media">VaultMedia Kino</a>
       <button class="hx-btn" style="padding:10px 14px;" onclick="openApp('allapps')">Všechny služby (50)</button>
       <button class="hx-btn" style="padding:10px 14px;" onclick="openApp('toolkit')">Ops & NetLab</button>
     </div>
@@ -331,7 +332,7 @@ function renderHub() {
 
   const prodRows = [
     { title: 'Produktivita & Cloudová data', ids: ['vfs', 'notes', 'kanban', 'cal', 'toolkit', 'delta'] },
-    { title: 'Vzdálený přístup, AI, Média & Bezpečnost', ids: ['rtc', 'ai', 'pass', 'music', 'cinema', 'shop', 'tunnels'] }
+    { title: 'Vzdálený přístup, Média, AI & Bezpečnost', ids: ['media', 'rtc', 'ai', 'pass', 'music', 'shop', 'tunnels'] }
   ];
 
   const recentFiles = files.filter(f => f.type === 'file').slice(0, 5);
