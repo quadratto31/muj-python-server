@@ -188,7 +188,6 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
   <div class="vm-backdrop-grad"></div>
 
   <div class="vm-shell">
-    <!-- LEVÝ SIDEBAR -->
     <aside class="vm-side">
       <div>
         <div class="vm-side-brand" onclick="openTab('home')">
@@ -245,7 +244,6 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       </div>
     </aside>
 
-    <!-- HLAVNÍ PLOCHA -->
     <div class="vm-main">
       <header class="vm-top">
         <div class="vm-search-wrap">
@@ -271,7 +269,6 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- VLASTNÍ KINO VIDEO PŘEHRÁVAČ -->
   <div class="vm-player-wrap" id="vm-player" onmousemove="osdWake()">
     <video class="vm-video" id="vm-video" crossorigin="anonymous" onclick="vpToggle()"></video>
     <button class="vm-skip-intro vm-focusable" id="vm-skip-intro" onclick="vpSkipIntro()">Přeskočit intro (S) →</button>
@@ -344,7 +341,6 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- TRVALÝ SPODNÍ HI-FI PŘEHRÁVAČ -->
   <footer class="vm-music-bar" id="vm-music-bar">
     <div style="display:flex; align-items:center; gap:12px; min-width:200px; cursor:pointer;" onclick="openNowPlaying()">
       <img id="mb-cover" src="" style="width:46px; height:46px; border-radius:9px; object-fit:cover; background:#151B28; display:none;">
@@ -373,7 +369,6 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     </div>
   </footer>
 
-  <!-- NOW PLAYING & 10-BAND EQ -->
   <div class="vm-np-modal" id="vm-np">
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
       <strong style="font-size:16px;">VaultMedia Hi-Fi Studio • Now Playing</strong>
@@ -413,7 +408,6 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- RODIČOVSKÁ KONTROLA ZÁMEK -->
   <div class="vm-lock-ov" id="vm-lock-ov">
     <div style="max-width:440px; padding:32px; border-radius:24px; background:var(--bg-1); border:1px solid var(--amber);">
       <div style="font-size:11px; font-weight:800; color:var(--amber); letter-spacing:0.08em;">RODIČOVSKÁ KONTROLA</div>
@@ -800,7 +794,6 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       toast(watched ? 'Označeno jako zhlédnuto' : 'Zhlédnutí zrušeno');
     }
 
-    // ==================== KINO VIDEO PŘEHRÁVAČ ====================
     const VP = document.getElementById('vm-video');
     let VP_CUR_ITEM = null, VP_EP_QUEUE = [], VP_EP_IDX = -1, VP_SUB_OFFSET = 0.0, VP_CUR_SUB_ID = '';
     let VP_SAVE_TICK = 0, VP_OSD_TIMER = null, VP_UPNEXT_TIMER = null, VP_UPNEXT_CANCELLED = false, VP_SLEEP_TIMER = null;
@@ -916,7 +909,6 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       if (!VP.paused) VP_OSD_TIMER = setTimeout(() => { osd.classList.add('hidden'); wrap.classList.add('hide-cursor'); }, 2800);
     }
 
-    // ==================== HI-FI HUDBA & 10-BAND EQ ====================
     let MUSIC_SUB = 'albums';
     const AUDIO_EL = new Audio(); AUDIO_EL.crossOrigin = 'anonymous';
     let AP_QUEUE = [], AP_IDX = 0, AP_SHUF = false, AP_REP = false;
@@ -1047,7 +1039,6 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     function openNowPlaying() { renderEqSliders(); document.getElementById('vm-np').classList.add('open'); }
     function closeNowPlaying() { document.getElementById('vm-np').classList.remove('open'); }
 
-    // ==================== TV DÁLKOVÝ OVLADAČ & GAMEPAD ====================
     function moveSpatialFocus(dir) {
       const cands = Array.from(document.querySelectorAll('.vm-focusable, .btn, .vm-nav-btn')).filter(el => {
         const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && el.offsetParent !== null;
@@ -1134,3 +1125,4 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
   </script>
 </body>
 </html>
+"""
