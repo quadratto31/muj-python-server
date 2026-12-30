@@ -440,7 +440,7 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     VP.addEventListener('waiting', () => setSpin(true, 'Načítám další blok...'));
     VP.addEventListener('canplay', () => setSpin(false));
     VP.addEventListener('playing', () => setSpin(false));
-    VP.addEventListener('error', () => setSpin(true, 'Chyba streamu — zkus jiný formát (.mp4) nebo obnov stránku'));
+    VP.addEventListener('error', () => setSpin(true, 'Chyba streamu — zkus obnovit stránku'));
 
     function findVideoEntry(fileId) {
       for (const m of (LIB.movies||[])) if (m.file_id===fileId) return {item:m, title:m.title, sub:String(m.year||'Film'), queue:[], idx:-1};
