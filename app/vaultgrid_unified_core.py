@@ -1,6 +1,8 @@
+import os
 import sys
 import json
 import html
+import sqlite3
 import traceback
 from typing import Dict, Any
 from fastapi import APIRouter, Request, HTTPException
@@ -129,12 +131,14 @@ LANDING_MARKETING_HTML = r"""<!DOCTYPE html>
     .faq-a { padding:0 20px 16px; color:var(--muted); font-size:13.5px; line-height:1.6; display:none; }
     .faq-item.open .faq-a { display:block; }
 
-    .m-bg { position:fixed; inset:0; z-index:200; background:rgba(2,4,10,0.84); backdrop-filter:blur(14px); display:none; place-items:center; padding:16px; }
+    .m-bg { position:fixed; inset:0; z-index:200; background:rgba(2,4,10,0.84); backdrop-filter:blur(14px); display:none; place-items:center; padding:16px; overflow-y:auto; }
     .m-bg.open { display:grid; }
-    .m-box { width:min(410px,94vw); padding:30px; border-radius:24px; background:var(--card); border:1px solid var(--border-hi); box-shadow:0 30px 80px rgba(0,0,0,0.8); }
-    .inp { width:100%; padding:12px 14px; border-radius:11px; background:#04060b; border:1px solid var(--border-hi); color:#fff; font-size:13.5px; margin-bottom:11px; outline:none; }
+    .m-box { width:min(440px,95vw); padding:28px; border-radius:24px; background:var(--card); border:1px solid var(--border-hi); box-shadow:0 30px 80px rgba(0,0,0,0.8); }
+    .inp { width:100%; padding:11px 13px; border-radius:11px; background:#04060b; border:1px solid var(--border-hi); color:#fff; font-size:13.5px; margin-bottom:10px; outline:none; }
     .inp:focus { border-color:var(--cyan); }
     .err { display:none; padding:9px 12px; border-radius:10px; background:rgba(239,68,68,0.15); border:1px solid rgba(239,68,68,0.35); color:#FCA5A5; font-size:12.5px; margin-bottom:11px; text-align:center; }
+    .pw-meter { height:5px; border-radius:99px; background:rgba(255,255,255,0.08); margin:-4px 0 10px; overflow:hidden; }
+    .pw-bar { height:100%; width:0%; transition:width 0.2s, background 0.2s; }
   </style>
 </head>
 <body>
@@ -209,7 +213,7 @@ LANDING_MARKETING_HTML = r"""<!DOCTYPE html>
             <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/></svg>
           </div>
           <h3>Rodinné účty, PIN & Večerka</h3>
-          <p>Vytvoř profily pro rodiče i děti. Nastav PIN zámky, věkové limity (0+ až 18+), večerní zámek i denní limit sledování. Nahrávání do kina má jen rodič v Media Studiu.</p>
+          <p>Připoj jiné VaultGrid účty nebo vytvoř dětské profily. Nastav povinné PIN zámky při spuštění, věkové limity (0+–18+) a večerní zámek.</p>
         </div>
         <div class="b-card">
           <div class="b-ico" style="background:rgba(56,189,248,0.16); color:var(--cyan);">
@@ -271,57 +275,30 @@ LANDING_MARKETING_HTML = r"""<!DOCTYPE html>
       <div class="pricing">
         <div class="p-card">
           <div>
-            <span class="pill">START</span>
-            <h3>Rodina Start</h3>
-            <div class="p-price">0 Kč</div>
-            <ul class="p-ul">
-              <li>✓ Až 4 rodinné profily</li>
-              <li>✓ PIN zámky & Dětský režim</li>
-              <li>✓ VaultMedia Kino & Hi-Fi</li>
-              <li>✓ 50 GB úložiště v ceně</li>
-            </ul>
+            <span class="pill">START</span><h3>Rodina Start</h3><div class="p-price">0 Kč</div>
+            <ul class="p-ul"><li>✓ Až 4 rodinné profily</li><li>✓ PIN zámky & Dětský režim</li><li>✓ VaultMedia Kino & Hi-Fi</li><li>✓ 50 GB úložiště v ceně</li></ul>
           </div>
           <button class="btn" onclick="openAuth('register')">Začít zdarma</button>
         </div>
         <div class="p-card pop">
           <div>
             <span class="pill" style="color:var(--amber); border-color:rgba(229,160,13,0.4); background:rgba(229,160,13,0.14);">NEJOBLÍBENĚJŠÍ</span>
-            <h3>Rodina Plus</h3>
-            <div class="p-price">199 Kč <span style="font-size:13px;color:var(--muted);">/měs</span></div>
-            <ul class="p-ul">
-              <li>✓ Až 8 rodinných profilů</li>
-              <li>✓ Večerka, denní limity & Media Studio</li>
-              <li>✓ 500 GB + 4MB Delta Sync</li>
-              <li>✓ TV dálkový ovladač & P2P PC</li>
-            </ul>
+            <h3>Rodina Plus</h3><div class="p-price">199 Kč <span style="font-size:13px;color:var(--muted);">/měs</span></div>
+            <ul class="p-ul"><li>✓ Až 8 rodinných profilů</li><li>✓ Večerka, denní limity & Media Studio</li><li>✓ 500 GB + 4MB Delta Sync</li><li>✓ TV dálkový ovladač & P2P PC</li></ul>
           </div>
           <button class="btn btn-amber" onclick="openAuth('register')">Zvolit Rodina Plus</button>
         </div>
         <div class="p-card">
           <div>
-            <span class="pill">PRO 4K</span>
-            <h3>Rodina Pro 4K</h3>
-            <div class="p-price">399 Kč <span style="font-size:13px;color:var(--muted);">/měs</span></div>
-            <ul class="p-ul">
-              <li>✓ Až 15 profilů</li>
-              <li>✓ 2 TB úložiště + WORM zálohy</li>
-              <li>✓ Neomezené HTTPS Edge Tunely</li>
-              <li>✓ Prioritní TMDB & VaultDrop</li>
-            </ul>
+            <span class="pill">PRO 4K</span><h3>Rodina Pro 4K</h3><div class="p-price">399 Kč <span style="font-size:13px;color:var(--muted);">/měs</span></div>
+            <ul class="p-ul"><li>✓ Až 15 profilů</li><li>✓ 2 TB úložiště + WORM zálohy</li><li>✓ Neomezené HTTPS Edge Tunely</li><li>✓ Prioritní TMDB & VaultDrop</li></ul>
           </div>
           <button class="btn btn-pri" onclick="openAuth('register')">Zvolit Pro 4K</button>
         </div>
         <div class="p-card">
           <div>
-            <span class="pill">SERVER</span>
-            <h3>Titan Self-Hosted</h3>
-            <div class="p-price">Vlastní HW</div>
-            <ul class="p-ul">
-              <li>✓ Až 100 profilů na tvém stroji</li>
-              <li>✓ Neomezené disky (10 TB+)</li>
-              <li>✓ Docker + Caddy Auto-HTTPS</li>
-              <li>✓ Plná flotila uzlů</li>
-            </ul>
+            <span class="pill">SERVER</span><h3>Titan Self-Hosted</h3><div class="p-price">Vlastní HW</div>
+            <ul class="p-ul"><li>✓ Až 100 profilů na tvém stroji</li><li>✓ Neomezené disky (10 TB+)</li><li>✓ Docker + Caddy Auto-HTTPS</li><li>✓ Plná flotila uzlů</li></ul>
           </div>
           <button class="btn" onclick="openAuth('login')">Správa serveru</button>
         </div>
@@ -332,16 +309,12 @@ LANDING_MARKETING_HTML = r"""<!DOCTYPE html>
       <div class="sec-hd"><h2>Časté otázky</h2></div>
       <div class="faq">
         <div class="faq-item open">
-          <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">Jak funguje oddělení rodičů a dětí? <span>+</span></button>
-          <div class="faq-a">Hlavní rodič vytvoří profily v sekci Rodina (/family). Každý rodičovský profil má svůj PIN, takže dítě se do něj nemůže přepnout. Dětský profil vidí jen filmy a pohádky do nastaveného věkového limitu (např. 6+), nevidí administraci ani nahrávání a po nastavené večerce se automaticky uzamkne.</div>
+          <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">Jak funguje ochrana dětí při otevření serveru? <span>+</span></button>
+          <div class="faq-a">Po každém otevření prohlížeče vyžaduje systém výběr profilu (/profiles). Rodičovský profil je chráněn PINem nebo heslem, takže dítě se do něj nedostane a může vstoupit pouze do svého dětského profilu.</div>
         </div>
         <div class="faq-item">
-          <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">Kdo může nahrávat filmy a spravovat Media Server? <span>+</span></button>
-          <div class="faq-a">Nahrávání, úprava plakátů, nastavení věkových limitů a správa titulků jsou oddělené na samostatné stránce Media Studio (/media/studio). Přístup tam má výhradně hlavní rodič nebo člen, kterému rodič povolí oprávnění nahrávat média.</div>
-        </div>
-        <div class="faq-item">
-          <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">Funguje VaultMedia na televizi s dálkovým ovladačem? <span>+</span></button>
-          <div class="faq-a">Ano! Rozhraní profilů i samotný VaultMedia Server podporují plnou navigaci šipkami na ovladači (D-Pad), tlačítko OK/Enter, Zpět i hardwarová multimediální tlačítka a vlastní 10-Foot TV režim se zvětšeným obrazem.</div>
+          <button class="faq-q" onclick="this.parentElement.classList.toggle('open')">Mohu do rodiny přidat i jiný existující VaultGrid účet? <span>+</span></button>
+          <div class="faq-a">Ano! V sekci Rodina (/family) můžeš připojit existující účet podle jména/e-mailu, založit členovi rovnou nový účet nebo vygenerovat pozvánkový kód (FAM-XXXXXX), který zadá v Nastavení účtu (/account).</div>
         </div>
       </div>
     </section>
@@ -351,6 +324,7 @@ LANDING_MARKETING_HTML = r"""<!DOCTYPE html>
     __INSTANCE__ • Soukromá cloudová a mediální platforma VaultGrid • Uzel <span class="mono">__NODE_ID__</span>
   </footer>
 
+  <!-- LOGIN / ROZŠÍŘENÁ REGISTRACE MODÁL -->
   <div class="m-bg" id="auth-bg" onclick="if(event.target===this)closeAuth()">
     <div class="m-box">
       <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
@@ -364,16 +338,20 @@ LANDING_MARKETING_HTML = r"""<!DOCTYPE html>
         <input class="inp" id="l-p" type="password" placeholder="Heslo" autocomplete="current-password" required>
         <button class="btn btn-pri" style="width:100%;" id="l-btn" type="submit">Vstoupit do VaultGrid</button>
         <div style="text-align:center; margin-top:14px; font-size:12.5px; color:var(--muted);">
-          Nemáš ještě účet? <a href="#" style="color:var(--cyan); font-weight:700;" onclick="openAuth('register');return false;">Vytvořit rodinný účet</a>
+          Nemáš ještě účet? <a href="#" style="color:var(--cyan); font-weight:700;" onclick="openAuth('register');return false;">Vytvořit účet</a>
         </div>
       </form>
 
       <form id="f-reg" style="display:none;" onsubmit="doRegister(event)">
-        <input class="inp" id="r-name" placeholder="Jméno (např. Rodina Novákových)" required>
+        <input class="inp" id="r-name" placeholder="Celé jméno nebo název rodiny" required>
         <input class="inp" id="r-u" placeholder="Uživatelské jméno (bez mezer)" required>
         <input class="inp" id="r-email" type="email" placeholder="E-mail" required>
-        <input class="inp" id="r-p" type="password" placeholder="Heslo (min. 6 znaků)" minlength="6" required>
-        <button class="btn btn-amber" style="width:100%;" id="r-btn" type="submit">Vytvořit účet a spustit</button>
+        <input class="inp" id="r-p" type="password" placeholder="Heslo (min. 6 znaků)" minlength="6" oninput="updatePwMeter(this.value)" required>
+        <div class="pw-meter"><div class="pw-bar" id="pw-bar"></div></div>
+        <input class="inp" id="r-p2" type="password" placeholder="Potvrzení hesla" minlength="6" required>
+        <input class="inp mono" id="r-pin" type="password" inputmode="numeric" maxlength="8" placeholder="PIN zámek profilu Rodiče (doporučeno, např. 1234)">
+        <input class="inp mono" id="r-invite" placeholder="Pozvánkový kód rodiny FAM-... (nepovinné)">
+        <button class="btn btn-amber" style="width:100%;" id="r-btn" type="submit">Vytvořit účet a nastavit profil</button>
         <div style="text-align:center; margin-top:14px; font-size:12.5px; color:var(--muted);">
           Už máš účet? <a href="#" style="color:var(--cyan); font-weight:700;" onclick="openAuth('login');return false;">Přihlásit se</a>
         </div>
@@ -383,30 +361,10 @@ LANDING_MARKETING_HTML = r"""<!DOCTYPE html>
 
   <script>
     const PREVIEWS = [
-      {
-        badge:'VAULTMEDIA 4K & TV', title:'Domácí kino nové generace s podporou TV ovladače',
-        desc:'Automaticky rozpozná filmy i řady seriálů, stáhne české popisy a plakáty z TMDB, připojí titulky a nabídne vlastní 4K přehrávač s přeskakováním intra i Hi-Fi ekvalizérem.',
-        points:['Navigace šipkami TV ovladače (10-Foot UI)','Automatické série S01E01 + odpočet dalšího dílu','Synchronizace titulků a časovač vypnutí'],
-        mock:'<div style="display:flex;justify-content:space-between;margin-bottom:12px;"><strong style="color:#E5A00D;">VaultMedia • TV Režim</strong><span class="mono" style="font-size:11px;color:#22C55E;">4K HDR • CZ TIT</span></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;"><div style="aspect-ratio:2/3;border-radius:10px;background:linear-gradient(150deg,#1d2b45,#0b101b);border:2px solid #E5A00D;padding:10px;display:flex;align-items:flex-end;"><strong>Duna 2</strong></div><div style="aspect-ratio:2/3;border-radius:10px;background:linear-gradient(150deg,#2d1d3b,#0b101b);border:1px solid rgba(255,255,255,0.1);padding:10px;display:flex;align-items:flex-end;"><strong>Série S02</strong></div><div style="aspect-ratio:2/3;border-radius:10px;background:linear-gradient(150deg,#16322b,#0b101b);border:1px solid rgba(255,255,255,0.1);padding:10px;display:flex;align-items:flex-end;"><strong>Hi-Fi FLAC</strong></div></div>'
-      },
-      {
-        badge:'RODINA & DĚTSKÁ KONTROLA', title:'Oddělené profily s PINy, věkovými limity a večerkou',
-        desc:'Hlavní rodič spravuje celou rodinu z jednoho místa. Děti mají bezpečný režim pouze pro pohádky, zatímco rodiče nahrávají média přes vyhrazené Media Studio.',
-        points:['PIN zámek před vstupem do rodičovského účtu','Věkové filtry 0+ / 6+ / 12+ / 15+ / 18+','Automatický zámek podle večerky (např. 21:00–07:00)'],
-        mock:'<div style="display:flex;gap:12px;justify-content:center;padding:24px 0;"><div style="text-align:center;"><div style="width:62px;height:62px;border-radius:16px;background:linear-gradient(135deg,#38BDF8,#2563EB);display:grid;place-items:center;font-weight:900;font-size:22px;margin:0 auto 8px;">R</div><strong>Rodič</strong><div style="font-size:11px;color:#E5A00D;">PIN • Admin</div></div><div style="text-align:center;"><div style="width:62px;height:62px;border-radius:16px;background:linear-gradient(135deg,#22C55E,#059669);display:grid;place-items:center;font-weight:900;font-size:22px;margin:0 auto 8px;">E</div><strong>Ema (6+)</strong><div style="font-size:11px;color:#22C55E;">Dětský režim</div></div><div style="text-align:center;"><div style="width:62px;height:62px;border-radius:16px;background:linear-gradient(135deg,#A855F7,#6366F1);display:grid;place-items:center;font-weight:900;font-size:22px;margin:0 auto 8px;">T</div><strong>Teen (12+)</strong><div style="font-size:11px;color:#94A3B8;">Limit 120m</div></div></div>'
-      },
-      {
-        badge:'VAULTDRIVE VFS 5.0', title:'Dual-Pane soubory, ZIP export a 4MB Delta Engine',
-        desc:'Nahrávej 50GB videa po 4MB blocích bez pádu prohlížeče, sdílej soubory s heslem a expirací nebo připoj virtuální disk V:\\ přímo do Windows 11.',
-        points:['Přesouvání mezi dvěma panely na 1 klik','Veřejný VaultDrop upload portál pro známé','WORM ochrana proti ransomwaru'],
-        mock:'<div class="mono" style="font-size:12px;line-height:1.8;color:#94A3B8;"><div style="color:#38BDF8;">/Filmy & Seriály (4MB Delta)</div><div>├── Duna.2024.4K.mkv ............ <span style="color:#22C55E;">18.4 GB</span></div><div>├── Pohádky/ .................... <span style="color:#22C55E;">ZIP Ready</span></div><div>└── Faktury.vgenc ............... <span style="color:#E5A00D;">AES-256</span></div></div>'
-      },
-      {
-        badge:'VAULTREMOTE P2P', title:'Vzdálená plocha 60 FPS přímo v prohlížeči',
-        desc:'Spojení proudí napřímo (P2P WebRTC) mezi počítačem a telefonem nebo notebookem. Probudíš vypnuté PC přes Wake-on-LAN a přetáhneš na něj soubory.',
-        points:['Přímé P2P spojení s minimální latencí','Privacy Curtain — zhasne monitor doma','Edge HTTPS tunely pro domácí služby'],
-        mock:'<div class="mono" style="font-size:12px;padding:12px;background:#03050A;border-radius:12px;border:1px solid rgba(56,189,248,0.3);"><div style="color:#22C55E;">● P2P WebRTC CONNECTED</div><div style="margin-top:8px;">FPS: 60 • RTT: 11 ms • Token: 14.2 Mbps</div><div style="color:#94A3B8;margin-top:6px;">Wake-on-LAN: READY | Tunnel: /t/home-nas</div></div>'
-      }
+      { badge:'VAULTMEDIA 4K & TV', title:'Domácí kino nové generace s podporou TV ovladače', desc:'Automaticky rozpozná filmy i řady seriálů, stáhne české popisy a plakáty z TMDB, připojí titulky a nabídne vlastní 4K přehrávač.', points:['Navigace šipkami TV ovladače (10-Foot UI)','Automatické série S01E01 + odpočet dalšího dílu','Synchronizace titulků a časovač vypnutí'], mock:'<div style="display:flex;justify-content:space-between;margin-bottom:12px;"><strong style="color:#E5A00D;">VaultMedia • TV Režim</strong><span class="mono" style="font-size:11px;color:#22C55E;">4K HDR • CZ TIT</span></div><div style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px;"><div style="aspect-ratio:2/3;border-radius:10px;background:linear-gradient(150deg,#1d2b45,#0b101b);border:2px solid #E5A00D;padding:10px;display:flex;align-items:flex-end;"><strong>Duna 2</strong></div><div style="aspect-ratio:2/3;border-radius:10px;background:linear-gradient(150deg,#2d1d3b,#0b101b);border:1px solid rgba(255,255,255,0.1);padding:10px;display:flex;align-items:flex-end;"><strong>Série S02</strong></div><div style="aspect-ratio:2/3;border-radius:10px;background:linear-gradient(150deg,#16322b,#0b101b);border:1px solid rgba(255,255,255,0.1);padding:10px;display:flex;align-items:flex-end;"><strong>Hi-Fi FLAC</strong></div></div>' },
+      { badge:'RODINA & DĚTSKÁ KONTROLA', title:'Oddělené profily s PINy, věkovými limity a večerkou', desc:'Při každém otevření vyžaduje výběr profilu. Přidej do rodiny jiné VaultGrid účty, nahraj profilovky a chraň děti večerkou.', points:['Povinný výběr profilu & PIN zámek rodiče','Připojení více VaultGrid účtů do 1 rodiny','Věkové filtry 0+ až 18+ a denní časové limity'], mock:'<div style="display:flex;gap:12px;justify-content:center;padding:24px 0;"><div style="text-align:center;"><div style="width:62px;height:62px;border-radius:16px;background:linear-gradient(135deg,#38BDF8,#2563EB);display:grid;place-items:center;font-weight:900;font-size:22px;margin:0 auto 8px;">R</div><strong>Rodič</strong><div style="font-size:11px;color:#E5A00D;">PIN • Admin</div></div><div style="text-align:center;"><div style="width:62px;height:62px;border-radius:16px;background:linear-gradient(135deg,#22C55E,#059669);display:grid;place-items:center;font-weight:900;font-size:22px;margin:0 auto 8px;">E</div><strong>Ema (6+)</strong><div style="font-size:11px;color:#22C55E;">Dětský režim</div></div><div style="text-align:center;"><div style="width:62px;height:62px;border-radius:16px;background:linear-gradient(135deg,#A855F7,#6366F1);display:grid;place-items:center;font-weight:900;font-size:22px;margin:0 auto 8px;">T</div><strong>Teen (12+)</strong><div style="font-size:11px;color:#94A3B8;">Limit 120m</div></div></div>' },
+      { badge:'VAULTDRIVE VFS 5.0', title:'Dual-Pane soubory, ZIP export a 4MB Delta Engine', desc:'Nahrávej 50GB videa po 4MB blocích bez pádu prohlížeče, sdílej soubory s heslem a expirací nebo připoj disk V:\\.', points:['Přesouvání mezi dvěma panely na 1 klik','Veřejný VaultDrop upload portál pro známé','WORM ochrana proti ransomwaru'], mock:'<div class="mono" style="font-size:12px;line-height:1.8;color:#94A3B8;"><div style="color:#38BDF8;">/Filmy & Seriály (4MB Delta)</div><div>├── Duna.2024.4K.mkv ............ <span style="color:#22C55E;">18.4 GB</span></div><div>├── Pohádky/ .................... <span style="color:#22C55E;">ZIP Ready</span></div><div>└── Faktury.vgenc ............... <span style="color:#E5A00D;">AES-256</span></div></div>' },
+      { badge:'VAULTREMOTE P2P', title:'Vzdálená plocha 60 FPS přímo v prohlížeči', desc:'Spojení proudí napřímo (P2P WebRTC) mezi počítačem a telefonem nebo notebookem. Probudíš vypnuté PC přes Wake-on-LAN.', points:['Přímé P2P spojení s minimální latencí','Privacy Curtain — zhasne monitor doma','Edge HTTPS tunely pro domácí služby'], mock:'<div class="mono" style="font-size:12px;padding:12px;background:#03050A;border-radius:12px;border:1px solid rgba(56,189,248,0.3);"><div style="color:#22C55E;">● P2P WebRTC CONNECTED</div><div style="margin-top:8px;">FPS: 60 • RTT: 11 ms • Token: 14.2 Mbps</div><div style="color:#94A3B8;margin-top:6px;">Wake-on-LAN: READY | Tunnel: /t/home-nas</div></div>' }
     ];
 
     function showPreview(i, btn) {
@@ -414,29 +372,33 @@ LANDING_MARKETING_HTML = r"""<!DOCTYPE html>
       if (btn) btn.classList.add('active');
       const p = PREVIEWS[i];
       document.getElementById('sc-body').innerHTML = `
-        <div>
-          <span class="pill" style="margin-bottom:10px;">${p.badge}</span>
-          <h3 style="margin:0 0 10px;font-size:23px;font-weight:900;">${p.title}</h3>
-          <p style="margin:0 0 14px;color:var(--muted);line-height:1.6;">${p.desc}</p>
-          <ul style="margin:0;padding-left:18px;color:#cbd5e1;font-size:13.5px;line-height:1.8;">${p.points.map(x=>`<li>${x}</li>`).join('')}</ul>
-        </div>
-        <div class="sc-mock">${p.mock}</div>
-      `;
+        <div><span class="pill" style="margin-bottom:10px;">${p.badge}</span><h3 style="margin:0 0 10px;font-size:23px;font-weight:900;">${p.title}</h3><p style="margin:0 0 14px;color:var(--muted);line-height:1.6;">${p.desc}</p><ul style="margin:0;padding-left:18px;color:#cbd5e1;font-size:13.5px;line-height:1.8;">${p.points.map(x=>`<li>${x}</li>`).join('')}</ul></div>
+        <div class="sc-mock">${p.mock}</div>`;
     }
     showPreview(0);
 
     function recalc() {
-      let sum = 0;
-      document.querySelectorAll('.c-item:checked').forEach(c => sum += Number(c.value || 0));
+      let sum = 0; document.querySelectorAll('.c-item:checked').forEach(c => sum += Number(c.value || 0));
       document.getElementById('calc-yr').textContent = (sum * 12).toLocaleString('cs-CZ') + ' Kč';
     }
     recalc();
+
+    function updatePwMeter(v) {
+      const bar = document.getElementById('pw-bar');
+      let sc = 0;
+      if (v.length >= 6) sc += 30;
+      if (v.length >= 10) sc += 25;
+      if (/[A-Z]/.test(v) && /[0-9]/.test(v)) sc += 25;
+      if (/[^a-zA-Z0-9]/.test(v)) sc += 20;
+      bar.style.width = sc + '%';
+      bar.style.background = sc < 45 ? '#EF4444' : (sc < 75 ? '#F59E0B' : '#22C55E');
+    }
 
     function openAuth(mode) {
       document.getElementById('auth-err').style.display = 'none';
       document.getElementById('f-login').style.display = mode === 'login' ? 'block' : 'none';
       document.getElementById('f-reg').style.display = mode === 'register' ? 'block' : 'none';
-      document.getElementById('auth-title').textContent = mode === 'login' ? 'Přihlášení k VaultGrid' : 'Vytvořit rodinný účet';
+      document.getElementById('auth-title').textContent = mode === 'login' ? 'Přihlášení k VaultGrid' : 'Vytvořit účet';
       document.getElementById('auth-bg').classList.add('open');
     }
     function closeAuth() { document.getElementById('auth-bg').classList.remove('open'); }
@@ -458,6 +420,8 @@ LANDING_MARKETING_HTML = r"""<!DOCTYPE html>
     async function doRegister(e) {
       e.preventDefault();
       const err = document.getElementById('auth-err'), btn = document.getElementById('r-btn');
+      const p1 = document.getElementById('r-p').value, p2 = document.getElementById('r-p2').value;
+      if (p1 !== p2) { err.textContent = 'Hesla se neshodují!'; err.style.display = 'block'; return; }
       err.style.display = 'none'; btn.disabled = true; btn.textContent = 'Zakládám účet...';
       try {
         const r = await fetch('/api/auth/register', {
@@ -466,13 +430,15 @@ LANDING_MARKETING_HTML = r"""<!DOCTYPE html>
             display_name: document.getElementById('r-name').value,
             username: document.getElementById('r-u').value,
             email: document.getElementById('r-email').value,
-            password: document.getElementById('r-p').value
+            password: p1,
+            pin: document.getElementById('r-pin').value.trim(),
+            invite_code: document.getElementById('r-invite').value.trim()
           })
         });
         const d = await r.json().catch(()=>({}));
         if (r.ok) location.href = '/profiles';
-        else { err.textContent = d.detail || 'Registrace se nezdařila'; err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Vytvořit účet a spustit'; }
-      } catch (ex) { err.textContent = 'Chyba spojení'; err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Vytvořit účet a spustit'; }
+        else { err.textContent = d.detail || 'Registrace se nezdařila'; err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Vytvořit účet a nastavit profil'; }
+      } catch (ex) { err.textContent = 'Chyba spojení'; err.style.display = 'block'; btn.disabled = false; btn.textContent = 'Vytvořit účet a nastavit profil'; }
     }
   </script>
 </body>
@@ -578,6 +544,9 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         disp = str(body.get("display_name") or uname).strip()[:60]
         email = str(body.get("email") or "").strip()
         pw = str(body.get("password") or "")
+        pin = str(body.get("pin") or "").strip()
+        invite_code = str(body.get("invite_code") or "").strip().upper()
+
         if len(uname) < 3 or not uname.replace("_", "").replace("-", "").isalnum():
             raise HTTPException(status_code=400, detail="Uživatelské jméno musí mít min. 3 znaky (písmena/čísla).")
         if len(pw) < 6:
@@ -586,9 +555,45 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
             raise HTTPException(status_code=409, detail="Toto uživatelské jméno je již obsazené.")
 
         created = _m.sb_create_user(uname, disp, pw, role="member", email=email)
-        ctx["add_audit"](uname, "REGISTER", "INFO", "Nová registrace rodinného účtu")
+        try:
+            from app.family_core import _hash_pin
+            nid = ctx.get("NODE_ID", "master")
+            data_dir = os.getenv("DATA_DIR", "/data")
+            if not os.path.isdir(data_dir) or not os.access(data_dir, os.W_OK):
+                data_dir = "/tmp"
+            db_path = os.path.join(data_dir, f"vaultgrid_ultra_{nid}.db")
+            if invite_code:
+                with sqlite3.connect(db_path, timeout=10) as conn:
+                    conn.row_factory = sqlite3.Row
+                    inv = conn.execute("SELECT * FROM family_invites WHERE code=?", (invite_code,)).fetchone()
+                    if inv:
+                        import uuid as _u
+                        pid = f"prof_{_u.uuid4().hex[:8]}"
+                        role = inv["role"]
+                        conn.execute(
+                            """INSERT INTO family_profiles (id, owner_username, name, role, avatar_c1, avatar_c2, linked_username, pin_hash, max_rating, kids_mode, can_upload_media, can_access_vfs, can_access_pc, can_manage_family, created_at)
+                               VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+                            (pid, inv["family_owner"], disp, role, "#38BDF8", "#6366F1", uname, _hash_pin(pid, pin) if pin else "", inv["max_rating"], 1 if role == "kid" else 0, 1 if role == "parent" else 0, 1 if role != "kid" else 0, 0, 1 if role == "parent" else 0, ctx["now_iso"]()),
+                        )
+                        conn.execute("INSERT OR REPLACE INTO family_links (member_username, family_owner, profile_id, joined_at) VALUES (?,?,?,?)", (uname, inv["family_owner"], pid, ctx["now_iso"]()))
+                        conn.execute("DELETE FROM family_invites WHERE code=?", (invite_code,))
+                        conn.commit()
+            elif hasattr(app.state, "get_user_family_owner"):
+                fam_owner = app.state.get_user_family_owner(created)
+                if pin:
+                    with sqlite3.connect(db_path, timeout=10) as conn:
+                        conn.row_factory = sqlite3.Row
+                        row = conn.execute("SELECT id FROM family_profiles WHERE owner_username=? ORDER BY created_at ASC LIMIT 1", (fam_owner,)).fetchone()
+                        if row:
+                            conn.execute("UPDATE family_profiles SET pin_hash=? WHERE id=?", (_hash_pin(row["id"], pin), row["id"]))
+                            conn.commit()
+        except Exception:
+            pass
+
+        ctx["add_audit"](uname, "REGISTER", "INFO", "Nová registrace účtu")
         resp = JSONResponse({"ok": True, "username": uname})
         resp.set_cookie("vg_session", _m.sign_session(created["username"], created["role"]), httponly=True, samesite="lax", max_age=86400 * 7)
+        resp.delete_cookie("vg_profile")
         return resp
 
     def _render_marketing_page() -> HTMLResponse:
@@ -602,7 +607,6 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
         )
         return HTMLResponse(page)
 
-    # Odstranit staré routy z main.py včetně /api/bootstrap
     app.router.routes[:] = [
         r for r in app.router.routes
         if not (getattr(r, "path", None) in ("/", "/welcome", "/api/bootstrap") and "GET" in (getattr(r, "methods", set()) or set()))
@@ -643,6 +647,10 @@ def register_vaultgrid_unified_core(app, ctx: Dict[str, Any]) -> None:
 
             boot = _safe_bootstrap(user, request)
             prof = boot.get("active_profile")
+            # PŘÍSNÝ ZÁMEK: Pokud není vybrán aktivní profil s PINem/heslem, vždy přesměruj na /profiles!
+            if hasattr(app.state, "get_active_profile") and prof is None:
+                return RedirectResponse(url="/profiles?next=/", status_code=302)
+
             if prof and not prof.get("can_manage_family"):
                 if prof.get("bedtime_locked"):
                     return HTMLResponse(
