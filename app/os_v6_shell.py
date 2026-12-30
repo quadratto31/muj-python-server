@@ -17,20 +17,20 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
   <div class="hx-grid-bg"></div>
 
   <div class="hx-os">
-    <!-- LEVÝ STUDIO DOCK (ČISTÁ VEKTOROVÁ LOGA) -->
+    <!-- LEVÝ STUDIO DOCK (S KONTROLOU RODINNÝCH OPRÁVNĚNÍ) -->
     <aside class="hx-dock">
       <div class="hx-dock-grp">
         <div class="hx-logo" onclick="openApp('hub')" title="__INSTANCE__">
           <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2L3 7v10l9 5 9-5V7l-9-5z"/><path d="M3 7l9 5 9-5"/><path d="M12 22V12"/></svg>
         </div>
         <button class="hx-dock-btn active" id="dk-hub" data-tip="VaultHub Přehled & Statistiky" onclick="openApp('hub')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="7" height="9" rx="2"/><rect x="14" y="3" width="7" height="5" rx="2"/><rect x="14" y="12" width="7" height="9" rx="2"/><rect x="3" y="16" width="7" height="5" rx="2"/></svg></button>
-        <button class="hx-dock-btn" id="dk-allapps" data-tip="VaultGrid Suite (51 Služeb)" onclick="openApp('allapps')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="6" cy="6" r="2.2"/><circle cx="12" cy="6" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="6" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="18" cy="12" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="12" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/></svg></button>
+        <button class="hx-dock-btn" id="dk-allapps" data-tip="VaultGrid Suite (Služby)" onclick="openApp('allapps')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><circle cx="6" cy="6" r="2.2"/><circle cx="12" cy="6" r="2.2"/><circle cx="18" cy="6" r="2.2"/><circle cx="6" cy="12" r="2.2"/><circle cx="12" cy="12" r="2.2"/><circle cx="18" cy="12" r="2.2"/><circle cx="6" cy="18" r="2.2"/><circle cx="12" cy="18" r="2.2"/><circle cx="18" cy="18" r="2.2"/></svg></button>
         <button class="hx-dock-btn" id="dk-vfs" data-tip="VaultDrive VFS 5.0" onclick="openApp('vfs')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg></button>
         <button class="hx-dock-btn" id="dk-notes" data-tip="VaultNotes Wiki" onclick="openApp('notes')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/></svg></button>
         <button class="hx-dock-btn" id="dk-kanban" data-tip="VaultBoard Úkoly" onclick="openApp('kanban')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="9" y1="4" x2="9" y2="20"/><line x1="15" y1="4" x2="15" y2="20"/></svg></button>
         <button class="hx-dock-btn" id="dk-calendar" data-tip="VaultCal Plánovač" onclick="openApp('calendar')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg></button>
         <div class="hx-dock-sep"></div>
-        <button class="hx-dock-btn" id="dk-media" data-tip="VaultMedia Server (/media)" style="color:#FBBF24;" onclick="location.href='/media'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg></button>
+        <button class="hx-dock-btn" id="dk-media" data-tip="VaultMedia Kino & TV (/media)" style="color:#FBBF24;" onclick="location.href='/media'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="6 3 20 12 6 21 6 3"/></svg></button>
         <button class="hx-dock-btn" id="dk-music" data-tip="VaultBeats Audio" onclick="openApp('music')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/></svg></button>
         <button class="hx-dock-btn" id="dk-cinema" data-tip="VaultFlix Přehrávač" onclick="openApp('cinema')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="2" y="4" width="20" height="16" rx="2"/><polygon points="10 9 16 12 10 15 10 9"/></svg></button>
         <button class="hx-dock-btn" id="dk-gallery" data-tip="VaultPhotos Galerie" onclick="openApp('gallery')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/><polyline points="21 15 16 10 5 21"/></svg></button>
@@ -43,7 +43,8 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
 
       <div class="hx-dock-grp hx-dock-bottom">
         <div class="hx-dock-sep"></div>
-        <button class="hx-dock-btn" data-tip="VaultRemote WebRTC" onclick="openFrameApp('/rtc-pc', 'VaultRemote P2P Desktop')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></button>
+        <button class="hx-dock-btn" id="dk-family" data-tip="Rodina, Děti & Licence" onclick="location.href='/family'"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/></svg></button>
+        <button class="hx-dock-btn" id="dk-rtc" data-tip="VaultRemote WebRTC" onclick="openFrameApp('/rtc-pc', 'VaultRemote P2P Desktop')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg></button>
         <button class="hx-dock-btn" data-tip="Systémové centrum" onclick="toggleDrawer()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg></button>
       </div>
     </aside>
@@ -76,9 +77,12 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
         </div>
 
         <div class="hx-top-right">
+          <a class="hx-btn hx-btn-sm" id="tb-profile-btn" href="/profiles" title="Přepnout rodinný profil">Profil</a>
+          <button class="hx-btn hx-btn-sm" onclick="lockActiveProfile()" title="Zamknout a přepnout profil">Zamknout</button>
+          <a class="hx-btn hx-btn-sm" href="/account" title="Nastavení účtu a profilová fotka">Účet</a>
           <a class="hx-btn hx-btn-sm" href="/media" style="border-color:rgba(229,160,13,0.45); color:#FBBF24;">VaultMedia</a>
-          <button class="hx-btn hx-btn-sm" onclick="openFrameApp('/ai', 'VaultAI Studio')">VaultAI</button>
-          <button class="hx-btn hx-btn-sm" onclick="openFrameApp('/rtc-pc', 'VaultRemote P2P Desktop')">Remote P2P</button>
+          <a class="hx-btn hx-btn-sm" id="tb-media-studio" href="/media/studio" style="display:none;">Media Studio</a>
+          <button class="hx-btn hx-btn-sm" id="tb-rtc-btn" onclick="openFrameApp('/rtc-pc', 'VaultRemote P2P Desktop')">Remote P2P</button>
           <button class="hx-btn hx-btn-sm hx-btn-lox" onclick="toggleDrawer()">Centrum</button>
         </div>
       </header>
@@ -87,18 +91,17 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
         __APPS_CORE_HTML__
         __APPS_MEDIA_HTML__
 
-        <!-- ==================== VAULTGRID SUITE (BRANDED SERVICES) ==================== -->
         <section class="hx-view" id="v-allapps">
           <div class="vg-suite-banner">
             <div style="max-width:620px; position:relative; z-index:2;">
               <span class="hx-pill ac" style="margin-bottom:8px;">VAULTGRID SUITE • SOVEREIGN PLATFORM</span>
               <h2 style="margin:0; font-size:24px; font-weight:900; letter-spacing:-0.025em;">Kompletní ekosystém vlastních služeb</h2>
               <div style="font-size:13px; color:var(--muted); margin-top:6px; line-height:1.5;">
-                Integrované nástroje pro data, kino & Hi-Fi media server, vzdálenou správu, bezpečnost, AI a byznys pod vlastní kontrolou.
+                Integrované nástroje pro rodinu, 4K kino & TV, data, vzdálenou správu a bezpečnost pod vlastní kontrolou.
               </div>
             </div>
             <div class="vg-suite-kpis" style="position:relative; z-index:2;">
-              <div class="vg-stat-chip"><strong id="suite-total">51</strong><span>Aktivních služeb</span></div>
+              <div class="vg-stat-chip"><strong id="suite-total">54</strong><span>Dostupných služeb</span></div>
               <div class="vg-stat-chip"><strong id="suite-pinned">0</strong><span>Připnutých</span></div>
               <div class="vg-stat-chip"><strong class="mono" id="suite-node">__NODE_ID__</strong><span>Aktivní uzel</span></div>
             </div>
@@ -117,7 +120,6 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
           <div id="allapps-container"></div>
         </section>
 
-        <!-- SEAMLESS IFRAME APP BRIDGE -->
         <div class="hx-frame-wrap" id="hx-frame-wrap">
           <div class="hx-frame-bar">
             <div style="display:flex; align-items:center; gap:8px;">
@@ -133,7 +135,6 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
         </div>
       </main>
 
-      <!-- MINI PLAYER -->
       <footer class="hx-miniplayer" id="hx-miniplayer">
         <div style="display:flex; align-items:center; gap:10px; min-width:0;">
           <span class="hx-eq"><i></i><i></i><i></i></span>
@@ -155,7 +156,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
     <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
       <div>
         <strong style="font-size:16px; display:block;">Systémové centrum</strong>
-        <span style="font-size:11px; color:var(--muted);">Telemetrie, vzhled & rychlé nástroje</span>
+        <span style="font-size:11px; color:var(--muted);" id="cc-prof-lbl">Profil: Rodič</span>
       </div>
       <button class="hx-btn hx-btn-sm" onclick="toggleDrawer()">✕</button>
     </div>
@@ -196,18 +197,20 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
     <div style="font-size:11px; font-weight:800; color:var(--dim); text-transform:uppercase; margin-bottom:6px;">Rychlý poznámkový blok</div>
     <textarea class="hx-txt" id="cc-scratch" rows="3" placeholder="Rychlá poznámka (uloží se lokálně)..." oninput="saveScratch(this.value)" style="margin-bottom:12px; font-size:12px;"></textarea>
 
-    <div style="font-size:11px; font-weight:800; color:var(--dim); text-transform:uppercase; margin-bottom:8px;">Infrastruktura & Produkty</div>
+    <div style="font-size:11px; font-weight:800; color:var(--dim); text-transform:uppercase; margin-bottom:8px;">Rodina, Účet & Média</div>
     <div style="display:grid; grid-template-columns:1fr 1fr; gap:6px; margin-bottom:14px;">
+      <button class="hx-btn hx-btn-sm" onclick="lockActiveProfile()">Zamknout profil</button>
+      <button class="hx-btn hx-btn-sm" onclick="location.href='/account'">Účet & Profilovka</button>
       <button class="hx-btn hx-btn-sm" onclick="location.href='/media'">VaultMedia</button>
+      <button class="hx-btn hx-btn-sm" id="cc-fam-btn" onclick="location.href='/family'">Rodina & Licence</button>
+      <button class="hx-btn hx-btn-sm" id="cc-ms-btn" onclick="location.href='/media/studio'">Media Studio</button>
       <button class="hx-btn hx-btn-sm" onclick="toggleDrawer(); openApp('allapps')">Všechny služby</button>
-      <button class="hx-btn hx-btn-sm" onclick="toggleDrawer(); openFrameApp('/byos', 'VaultLink BYOS')">VaultLink BYOS</button>
-      <button class="hx-btn hx-btn-sm" onclick="toggleDrawer(); openFrameApp('/diagnostics', 'VaultHeal Diagnostika')">Samooprava</button>
     </div>
 
     <div style="font-size:11px; font-weight:800; color:var(--dim); text-transform:uppercase; margin-bottom:6px;">Poslední události</div>
-    <div id="cc-audit" style="font-size:11.5px; color:var(--muted); max-height:140px; overflow-y:auto; margin-bottom:14px;"></div>
+    <div id="cc-audit" style="font-size:11.5px; color:var(--muted); max-height:130px; overflow-y:auto; margin-bottom:14px;"></div>
 
-    <button class="hx-btn hx-btn-bad" style="width:100%;" onclick="logout()">Odhlásit se</button>
+    <button class="hx-btn hx-btn-bad" style="width:100%;" onclick="logout()">Odhlásit celý účet</button>
   </aside>
 
   <!-- MODAL, OMNIBAR, TOASTS -->
@@ -216,7 +219,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
   </div>
   <div class="hx-omni-bg" id="hx-omni-bg" onclick="if(event.target===this) closeOmnibar()">
     <div class="hx-omni-box">
-      <input class="hx-omni-inp" id="hx-omni-inp" placeholder="Hledat službu, VFS soubor nebo akci (např. 'vaultmedia', 'trezor', 'webrtc')..." oninput="onOmni(this.value)" onkeydown="omniKey(event)">
+      <input class="hx-omni-inp" id="hx-omni-inp" placeholder="Hledat službu, VFS soubor nebo akci..." oninput="onOmni(this.value)" onkeydown="omniKey(event)">
       <div class="hx-omni-list" id="hx-omni-list"></div>
     </div>
   </div>
@@ -285,71 +288,108 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
     }
 
     const ALL_PRODUCTS = [
-      // 1. CLOUD, DATA & PRODUKTIVITA
+      // RODINA, KINO & ÚČET
+      { id:'media', cat:'Rodina, Kino & Hi-Fi', ico:'film', c1:'#E5A00D', c2:'#F97316', brand:'VAULTMEDIA', badge:'TV & KINO', t:'VaultMedia Server', d:'Kino, seriály s řadami, titulky, TV ovladač & Hi-Fi', pitch:'Samostatné kino s automatickým tříděním řad, dětským zámkem, podporou TV ovladače a 10pásmovým EQ.', type:'page', target:'/media', flagship:true },
+      { id:'mediastudio', cat:'Rodina, Kino & Hi-Fi', ico:'film', c1:'#F97316', c2:'#EA580C', brand:'MEDIA STUDIO', badge:'RODIČ / ADMIN', t:'VaultMedia Studio', d:'Nahrávání 4K filmů, správa titulků a věkových limitů', pitch:'Vyhrazená administrace médií jen pro rodiče: dávkový upload, Skip Intro, věkové omezení 0+–18+.', type:'page', target:'/media/studio', perm:'upload' },
+      { id:'profiles', cat:'Rodina, Kino & Hi-Fi', ico:'users', c1:'#38BDF8', c2:'#2563EB', brand:'PROFILY PIN', badge:'PŘEPNOUT', t:'Výběr profilu (PIN)', d:'Přepnutí mezi profilem rodiče, člena a dítěte', pitch:'Rychlá změna aktivního profilu chráněná rodičovským PINem nebo heslem.', type:'page', target:'/profiles' },
+      { id:'family', cat:'Rodina, Kino & Hi-Fi', ico:'shield', c1:'#22C55E', c2:'#16A34A', brand:'RODINA & LICENCE', badge:'RODIČ', t:'Rodina, Děti & Licence', d:'Přidání účtů do rodiny, PINy, večerka a licence', pitch:'Centrální nastavení rodinných účtů, propojení dalších VaultGrid účtů, večerky a licencí.', type:'page', target:'/family', perm:'family' },
+      { id:'account', cat:'Rodina, Kino & Hi-Fi', ico:'card', c1:'#818CF8', c2:'#4F46E5', brand:'MŮJ ÚČET', badge:'PROFILOVKA', t:'Nastavení účtu', d:'Profilová fotka, heslo, e-mail a připojení k rodině', pitch:'Nahraj si vlastní profilovku, změň heslo nebo zadej pozvánkový kód rodiny.', type:'page', target:'/account' },
+
+      // CLOUD, DATA & PRODUKTIVITA
       { id:'hub', cat:'Cloud, Data & Produktivita', ico:'hub', c1:'#38BDF8', c2:'#2563EB', brand:'VAULTHUB', badge:'CENTRUM', t:'VaultHub Command', d:'Živý kokpit serveru, telemetrie a rychlé přístupy', pitch:'Jednotný přehled výkonu, kapacity a běžících služeb v reálném čase.', type:'app', target:'hub', flagship:true },
-      { id:'vfs', cat:'Cloud, Data & Produktivita', ico:'drive', c1:'#0EA5E9', c2:'#0284C7', brand:'VAULTDRIVE', badge:'DUAL-PANE', t:'VaultDrive VFS 5.0', d:'Souborový manažer, ZIP, chytré sdílení & 4MB Delta', pitch:'Soukromý cloudový disk bez limitů velikosti s okamžitým náhledem dokumentů a verzováním.', type:'app', target:'vfs', flagship:true },
-      { id:'notes', cat:'Cloud, Data & Produktivita', ico:'notes', c1:'#6366F1', c2:'#4338CA', brand:'VAULTNOTES', badge:'MARKDOWN', t:'VaultNotes Wiki', d:'Rychlá znalostní báze a Markdown poznámky', pitch:'Čisté poznámky a týmová wiki uložená přímo na tvém serveru bez cizích cloudů.', type:'app', target:'notes' },
-      { id:'kanban', cat:'Cloud, Data & Produktivita', ico:'board', c1:'#8B5CF6', c2:'#6D28D9', brand:'VAULTBOARD', badge:'AGILE', t:'VaultBoard Úkoly', d:'Sloupcová nástěnka projektů s Drag & Drop', pitch:'Přehledné plánování sprintů, osobních úkolů a projektových priorit.', type:'app', target:'kanban' },
-      { id:'cal', cat:'Cloud, Data & Produktivita', ico:'cal', c1:'#06B6D4', c2:'#0E7490', brand:'VAULTCAL', badge:'PLÁNOVAČ', t:'VaultCal Kalendář', d:'Soukromý měsíční plánovač a termíny', pitch:'Termíny a události pod vlastní kontrolou bez sledování reklamními sítěmi.', type:'app', target:'calendar' },
-      { id:'studio', cat:'Cloud, Data & Produktivita', ico:'code', c1:'#10B981', c2:'#047857', brand:'VAULTSTUDIO', badge:'LIVE IDE', t:'VaultStudio Kód & Web', d:'Multi-tab editor kódu a živý náhled HTML', pitch:'Upravuj HTML/CSS/JS nebo Python přímo ze serveru a okamžitě publikuj.', type:'app', target:'studio' },
-      { id:'toolkit', cat:'Cloud, Data & Produktivita', ico:'tools', c1:'#14B8A6', c2:'#0F766E', brand:'VAULTOPS', badge:'NETLAB', t:'VaultOps Network Lab', d:'SSL/HTTP/DNS Probe, Webhook Catcher, JWT & Drop', pitch:'Serverová diagnostika domén, živý zachytávač webhooků a tvorba VaultDrop portálů.', type:'app', target:'toolkit' },
-      { id:'delta', cat:'Cloud, Data & Produktivita', ico:'delta', c1:'#3B82F6', c2:'#1D4ED8', brand:'VAULTDELTA', badge:'4MB BLOKY', t:'VaultDelta Sync Engine', d:'Deduplikované přenosy 50GB+ souborů', pitch:'Přenášej jen změněné 4MB bloky se stálou spotřebou RAM a kontrolou SHA-256.', type:'frame', target:'/delta' },
-      { id:'swarm', cat:'Cloud, Data & Produktivita', ico:'swarm', c1:'#22D3EE', c2:'#0284C7', brand:'VAULTSWARM', badge:'P2P MESH', t:'VaultSwarm P2P Cloud', d:'Šifrované rozložení záloh mezi důvěryhodné uzly', pitch:'Rozděl šifrované fragmenty dat mezi počítače přátel s nulovými náklady na hosting.', type:'frame', target:'/swarm' },
-      { id:'tm', cat:'Cloud, Data & Produktivita', ico:'clock', c1:'#F59E0B', c2:'#B45309', brand:'VAULTWORM', badge:'IMMUTABLE', t:'VaultTime Machine', d:'WORM snímky, Diff změn a Ransomware Canary Shield', pitch:'Neměnné časové snímky složek chráněné před smazáním i zašifrováním ransomwarem.', type:'frame', target:'/timemachine' },
-      { id:'photos', cat:'Cloud, Data & Produktivita', ico:'photo', c1:'#EC4899', c2:'#BE185D', brand:'VAULTMESH', badge:'DEDUP', t:'VaultMesh Fotky', d:'Automatická záloha fotek s SHA-256 deduplikací', pitch:'Soukromá galerie z mobilu bez duplicitních souborů a bez placení za gigabajty.', type:'frame', target:'/photos' },
-      { id:'pocket', cat:'Cloud, Data & Produktivita', ico:'phone', c1:'#0EA5E9', c2:'#2563EB', brand:'VAULTPOCKET', badge:'MOBILE PWA', t:'VaultGrid Pocket', d:'Rychlá mobilní verze optimalizovaná pro palec', pitch:'Okamžitý přístup k souborům, fotkám i schránce z telefonu odkudkoliv.', type:'frame', target:'/pocket' },
+      { id:'vfs', cat:'Cloud, Data & Produktivita', ico:'drive', c1:'#0EA5E9', c2:'#0284C7', brand:'VAULTDRIVE', badge:'DUAL-PANE', t:'VaultDrive VFS 5.0', d:'Souborový manažer, ZIP, chytré sdílení & 4MB Delta', pitch:'Soukromý cloudový disk bez limitů velikosti s okamžitým náhledem dokumentů a verzováním.', type:'app', target:'vfs', flagship:true, perm:'vfs' },
+      { id:'notes', cat:'Cloud, Data & Produktivita', ico:'notes', c1:'#6366F1', c2:'#4338CA', brand:'VAULTNOTES', badge:'MARKDOWN', t:'VaultNotes Wiki', d:'Rychlá znalostní báze a Markdown poznámky', pitch:'Čisté poznámky a týmová wiki uložená přímo na tvém serveru.', type:'app', target:'notes' },
+      { id:'kanban', cat:'Cloud, Data & Produktivita', ico:'board', c1:'#8B5CF6', c2:'#6D28D9', brand:'VAULTBOARD', badge:'AGILE', t:'VaultBoard Úkoly', d:'Sloupcová nástěnka projektů s Drag & Drop', pitch:'Přehledné plánování úkolů a projektových priorit.', type:'app', target:'kanban' },
+      { id:'cal', cat:'Cloud, Data & Produktivita', ico:'cal', c1:'#06B6D4', c2:'#0E7490', brand:'VAULTCAL', badge:'PLÁNOVAČ', t:'VaultCal Kalendář', d:'Soukromý měsíční plánovač a rodinné termíny', pitch:'Termíny a události pod vlastní kontrolou.', type:'app', target:'calendar' },
+      { id:'studio', cat:'Cloud, Data & Produktivita', ico:'code', c1:'#10B981', c2:'#047857', brand:'VAULTSTUDIO', badge:'LIVE IDE', t:'VaultStudio Kód & Web', d:'Editor kódu a živé publikování HTML', pitch:'Upravuj HTML/CSS/JS nebo Python přímo ze serveru.', type:'app', target:'studio', perm:'admin' },
+      { id:'toolkit', cat:'Cloud, Data & Produktivita', ico:'tools', c1:'#14B8A6', c2:'#0F766E', brand:'VAULTOPS', badge:'NETLAB', t:'VaultOps Network Lab', d:'SSL/HTTP/DNS Probe, Webhook Catcher, JWT & Drop', pitch:'Serverová diagnostika domén, živý zachytávač webhooků a tvorba VaultDrop portálů.', type:'app', target:'toolkit', perm:'admin' },
+      { id:'delta', cat:'Cloud, Data & Produktivita', ico:'delta', c1:'#3B82F6', c2:'#1D4ED8', brand:'VAULTDELTA', badge:'4MB BLOKY', t:'VaultDelta Sync Engine', d:'Deduplikované přenosy 50GB+ souborů', pitch:'Přenášej jen změněné 4MB bloky se stálou spotřebou RAM.', type:'frame', target:'/delta', perm:'vfs' },
+      { id:'swarm', cat:'Cloud, Data & Produktivita', ico:'swarm', c1:'#22D3EE', c2:'#0284C7', brand:'VAULTSWARM', badge:'P2P MESH', t:'VaultSwarm P2P Cloud', d:'Šifrované rozložení záloh mezi důvěryhodné uzly', pitch:'Rozděl šifrované fragmenty dat mezi počítače přátel.', type:'frame', target:'/swarm', perm:'admin' },
+      { id:'tm', cat:'Cloud, Data & Produktivita', ico:'clock', c1:'#F59E0B', c2:'#B45309', brand:'VAULTWORM', badge:'IMMUTABLE', t:'VaultTime Machine', d:'WORM snímky, Diff změn a Ransomware Canary Shield', pitch:'Neměnné časové snímky složek chráněné před smazáním.', type:'frame', target:'/timemachine', perm:'admin' },
+      { id:'photos', cat:'Cloud, Data & Produktivita', ico:'photo', c1:'#EC4899', c2:'#BE185D', brand:'VAULTMESH', badge:'DEDUP', t:'VaultMesh Fotky', d:'Automatická záloha fotek s SHA-256 deduplikací', pitch:'Soukromá rodinná galerie z mobilu bez duplicitních souborů.', type:'frame', target:'/photos', perm:'vfs' },
+      { id:'pocket', cat:'Cloud, Data & Produktivita', ico:'phone', c1:'#0EA5E9', c2:'#2563EB', brand:'VAULTPOCKET', badge:'MOBILE PWA', t:'VaultGrid Pocket', d:'Rychlá mobilní verze optimalizovaná pro palec', pitch:'Okamžitý přístup k souborům, fotkám i schránce z telefonu.', type:'frame', target:'/pocket' },
 
-      // 2. PC, REMOTE, HARDWARE & SÍŤ
-      { id:'rtc', cat:'PC, Remote & Síť', ico:'bolt', c1:'#22C55E', c2:'#15803D', brand:'VAULTREMOTE', badge:'60 FPS P2P', t:'VaultRemote WebRTC', d:'Přímé P2P ovládání plochy + Smart Wake-on-LAN', pitch:'Nulová zátěž serverového přenosu: obraz, vstupy i soubory proudí přímo mezi prohlížečem a PC.', type:'frame', target:'/rtc-pc', flagship:true },
-      { id:'mypc', cat:'PC, Remote & Síť', ico:'pc', c1:'#10B981', c2:'#059669', brand:'VAULTBRIDGE', badge:'FULL ADMIN', t:'Moje PC 4.0 Bridge', d:'Disky C:\\ D:\\, Wake-on-LAN a vzdálený PowerShell', pitch:'Kompletní správa domácích i firemních Windows stanic na jednom místě.', type:'frame', target:'/my-pc' },
-      { id:'gaming', cat:'PC, Remote & Síť', ico:'game', c1:'#8B5CF6', c2:'#4F46E5', brand:'VAULTPLAY', badge:'LOW LATENCY', t:'VaultPlay Cloud Gaming', d:'Streamování PC her na mobil s dotykovým HUDem', pitch:'Zahraj si vlastní PC hry na telefonu nebo tabletu přes lokální či P2P spojení.', type:'frame', target:'/gaming' },
-      { id:'cont', cat:'PC, Remote & Síť', ico:'link', c1:'#38BDF8', c2:'#0369A1', brand:'VAULTBEAM', badge:'CLIPBOARD', t:'Universal Continuity', d:'Obousměrná schránka Mobil ↔ PC a okamžité otevírání', pitch:'Zkopíruj text na telefonu a vlož ho na počítači, nebo pošli odkaz rovnou na monitor.', type:'frame', target:'/continuity' },
-      { id:'sos', cat:'PC, Remote & Síť', ico:'sos', c1:'#EF4444', c2:'#B91C1C', brand:'VAULTSOS', badge:'1-KLIK POMOC', t:'VaultSOS Vzdálená pomoc', d:'Okamžitá podpora rodině či klientům přes odkaz', pitch:'Vygeneruj jednorázový kód a pomoz na dálku bez složité instalace.', type:'frame', target:'/sos' },
-      { id:'byos', cat:'PC, Remote & Síť', ico:'link', c1:'#06B6D4', c2:'#0284C7', brand:'VAULTLINK', badge:'6-MÍSTNÝ KÓD', t:'VaultLink BYOS', d:'Párování vlastních počítačů a disků během vteřiny', pitch:'Připoj další stroj do své flotily zadáním párovacího kódu bez konfigurace routeru.', type:'frame', target:'/byos' },
-      { id:'tunnels', cat:'PC, Remote & Síť', ico:'globe', c1:'#6366F1', c2:'#3730A3', brand:'VAULTTUNNEL', badge:'ZERO-TRUST', t:'Edge HTTPS Tunely', d:'Reverzní proxy s Auth bránou a Live Traffic Inspectorem', pitch:'Zpřístupni domácí služby (Home Assistant, dev server, NAS) bezpečně bez veřejné IP.', type:'frame', target:'/tunnels', flagship:true },
-      { id:'apps', cat:'PC, Remote & Síť', ico:'box', c1:'#0EA5E9', c2:'#1D4ED8', brand:'VAULTAPPS', badge:'DOCKER HUB', t:'VaultApps Docker Store', d:'1-klik nasazení vlastních kontejnerů na server', pitch:'Instaluj a spravuj self-hosted služby na vlastním hardwaru bez psaní YAMLu.', type:'frame', target:'/apps' },
-      { id:'hw', cat:'PC, Remote & Síť', ico:'cpu', c1:'#F59E0B', c2:'#D97706', brand:'VAULTIO', badge:'HARDWARE', t:'VaultIO Hardware Hub', d:'Napojení fyzických senzorů, serva a panic tlačítka', pitch:'Propoj cloudové události se skutečným hardwarem (Arduino, relé, stavová LED).', type:'frame', target:'/hardware' },
-      { id:'desk', cat:'PC, Remote & Síť', ico:'pc', c1:'#64748B', c2:'#334155', brand:'VAULTDESK', badge:'OKNA OS', t:'Klasický Web Desktop', d:'Plocha s pohyblivými okny v prohlížeči', pitch:'Tradiční okenní prostředí pro uživatele zvyklé na klasickou pracovní plochu.', type:'frame', target:'/desktop' },
+      // PC, REMOTE & SÍŤ
+      { id:'rtc', cat:'PC, Remote & Síť', ico:'bolt', c1:'#22C55E', c2:'#15803D', brand:'VAULTREMOTE', badge:'60 FPS P2P', t:'VaultRemote WebRTC', d:'Přímé P2P ovládání plochy + Smart Wake-on-LAN', pitch:'Nulová zátěž serveru: obraz, vstupy i soubory proudí přímo P2P.', type:'frame', target:'/rtc-pc', flagship:true, perm:'pc' },
+      { id:'mypc', cat:'PC, Remote & Síť', ico:'pc', c1:'#10B981', c2:'#059669', brand:'VAULTBRIDGE', badge:'FULL ADMIN', t:'Moje PC 4.0 Bridge', d:'Disky C:\\ D:\\, Wake-on-LAN a vzdálený PowerShell', pitch:'Kompletní správa domácích i firemních Windows stanic.', type:'frame', target:'/my-pc', perm:'pc' },
+      { id:'gaming', cat:'PC, Remote & Síť', ico:'game', c1:'#8B5CF6', c2:'#4F46E5', brand:'VAULTPLAY', badge:'LOW LATENCY', t:'VaultPlay Cloud Gaming', d:'Streamování PC her na mobil s dotykovým HUDem', pitch:'Zahraj si vlastní PC hry na telefonu nebo tabletu.', type:'frame', target:'/gaming', perm:'pc' },
+      { id:'cont', cat:'PC, Remote & Síť', ico:'link', c1:'#38BDF8', c2:'#0369A1', brand:'VAULTBEAM', badge:'CLIPBOARD', t:'Universal Continuity', d:'Obousměrná schránka Mobil ↔ PC a otevírání', pitch:'Zkopíruj text na telefonu a vlož ho na počítači.', type:'frame', target:'/continuity', perm:'pc' },
+      { id:'sos', cat:'PC, Remote & Síť', ico:'sos', c1:'#EF4444', c2:'#B91C1C', brand:'VAULTSOS', badge:'1-KLIK POMOC', t:'VaultSOS Vzdálená pomoc', d:'Okamžitá podpora rodině či klientům přes odkaz', pitch:'Vygeneruj jednorázový kód a pomoz na dálku bez složité instalace.', type:'frame', target:'/sos', perm:'pc' },
+      { id:'byos', cat:'PC, Remote & Síť', ico:'link', c1:'#06B6D4', c2:'#0284C7', brand:'VAULTLINK', badge:'6-MÍSTNÝ KÓD', t:'VaultLink BYOS', d:'Párování vlastních počítačů a disků během vteřiny', pitch:'Připoj další stroj zadáním párovacího kódu.', type:'frame', target:'/byos', perm:'admin' },
+      { id:'tunnels', cat:'PC, Remote & Síť', ico:'globe', c1:'#6366F1', c2:'#3730A3', brand:'VAULTTUNNEL', badge:'ZERO-TRUST', t:'Edge HTTPS Tunely', d:'Reverzní proxy s Auth bránou a Traffic Inspectorem', pitch:'Zpřístupni domácí služby bezpečně bez veřejné IP.', type:'frame', target:'/tunnels', perm:'admin' },
+      { id:'apps', cat:'PC, Remote & Síť', ico:'box', c1:'#0EA5E9', c2:'#1D4ED8', brand:'VAULTAPPS', badge:'DOCKER HUB', t:'VaultApps Docker Store', d:'1-klik nasazení kontejnerů na server', pitch:'Instaluj a spravuj self-hosted služby na vlastním hardwaru.', type:'frame', target:'/apps', perm:'admin' },
+      { id:'hw', cat:'PC, Remote & Síť', ico:'cpu', c1:'#F59E0B', c2:'#D97706', brand:'VAULTIO', badge:'HARDWARE', t:'VaultIO Hardware Hub', d:'Napojení fyzických senzorů, serva a panic tlačítka', pitch:'Propoj cloudové události se skutečným hardwarem.', type:'frame', target:'/hardware', perm:'admin' },
 
-      // 3. AI, MÉDIA & SPOLUPRÁCE
-      { id:'media', cat:'AI, Média & Spolupráce', ico:'film', c1:'#E5A00D', c2:'#F97316', brand:'VAULTMEDIA', badge:'KINO & HI-FI', t:'VaultMedia Server', d:'Samostatné kino, seriály s řadami, titulky & Hi-Fi hudba', pitch:'Plnohodnotný media server s automatickým tříděním řad seriálů, TMDB plakáty, titulky i 10pásmovým EQ.', type:'page', target:'/media', flagship:true },
-      { id:'ai', cat:'AI, Média & Spolupráce', ico:'ai', c1:'#A855F7', c2:'#6366F1', brand:'VAULTAI', badge:'MULTI-LLM', t:'VaultAI Studio', d:'Chat s Groq, Gemini nebo tvým lokálním GPU (Ollama)', pitch:'Vlastní AI asistent s podporou lokálních modelů a indexací tvých dokumentů.', type:'frame', target:'/ai', flagship:true },
-      { id:'astra', cat:'AI, Média & Spolupráce', ico:'eye', c1:'#8B5CF6', c2:'#7C3AED', brand:'VAULTASTRA', badge:'VISION AI', t:'VaultAstra Kamera AI', d:'Vizuální AI učitel s kamerou a studijními kartičkami', pitch:'Ukaž kameře úlohu nebo schéma a získej vysvětlení i opakovací kartičky.', type:'frame', target:'/astra' },
-      { id:'genie', cat:'AI, Média & Spolupráce', ico:'notes', c1:'#EC4899', c2:'#9333EA', brand:'VAULTGENIE', badge:'GENERATOR', t:'VaultGenie Prezentace', d:'Automatická tvorba přehledných prezentací z tématu', pitch:'Převod osnovy nebo textu na čistou prezentaci připravenou k promítání.', type:'frame', target:'/genie' },
-      { id:'music', cat:'AI, Média & Spolupráce', ico:'music', c1:'#10B981', c2:'#059669', brand:'VAULTBEATS', badge:'HI-FI AUDIO', t:'VaultBeats Audio Player', d:'Vestavěný přehrávač hudby v OS se spektrem', pitch:'Streamuj vlastní MP3/FLAC přímo ze serveru s trvalým mini-přehrávačem.', type:'app', target:'music' },
-      { id:'cinema', cat:'AI, Média & Spolupráce', ico:'film', c1:'#F43F5E', c2:'#BE123C', brand:'VAULTFLIX', badge:'HTTP 206', t:'VaultFlix Přehrávač', d:'Rychlý vestavěný přehrávač videí ze VFS', pitch:'Plynulé přehrávání vlastního videa s titulky přímo uvnitř hlavního OS.', type:'app', target:'cinema' },
-      { id:'cinemapro', cat:'AI, Média & Spolupráce', ico:'film', c1:'#E11D48', c2:'#9F1239', brand:'VAULTCINEMA', badge:'WATCH PARTY', t:'VaultCinema Sál PRO', d:'Synchronní promítání s přáteli a prostorovým režimem', pitch:'Sledujte stejný film na vteřinu přesně odkudkoliv se společným ovládáním.', type:'frame', target:'/cinema' },
-      { id:'tv', cat:'AI, Média & Spolupráce', ico:'tv', c1:'#F97316', c2:'#C2410C', brand:'VAULTTV', badge:'10-FOOT UI', t:'VaultTV Smart Rozhraní', d:'Velké rozhraní ovládané TV ovladačem a gamepadem', pitch:'Proměň televizi nebo Fire Stick v domácí multimediální centrum nad vlastním NASem.', type:'frame', target:'/tv' },
-      { id:'watch', cat:'AI, Média & Spolupráce', ico:'film', c1:'#FB7185', c2:'#E11D48', brand:'VAULTWATCH', badge:'SYNC ROOM', t:'Watch Party Classic', d:'Lehká místnost pro společné sledování videa', pitch:'Rychlá sdílená místnost pro video přenos bez nutnosti instalace klientů.', type:'frame', target:'/watch' },
-      { id:'vr', cat:'AI, Média & Spolupráce', ico:'vr', c1:'#6366F1', c2:'#4338CA', brand:'VAULTSPACE', badge:'WEBXR 3D', t:'VaultSpace 3D Prostředí', d:'Experimentální prostorové okno s gesty rukou', pitch:'Volitelné 3D rozhraní pro headsety nebo experimenty s ovládáním kamerou.', type:'frame', target:'/vr' },
-      { id:'gallery', cat:'AI, Média & Spolupráce', ico:'photo', c1:'#38BDF8', c2:'#0284C7', brand:'VAULTGALLERY', badge:'LIGHTBOX', t:'VaultPhotos Galerie', d:'Rychlé prohlížení fotek a grafiky z celého VFS', pitch:'Čistá mřížka všech obrázků s okamžitým celoobrazovkovým náhledem.', type:'app', target:'gallery' },
-      { id:'meet', cat:'AI, Média & Spolupráce', ico:'video', c1:'#14B8A6', c2:'#0D9488', brand:'VAULTMEET', badge:'WEBRTC P2P', t:'VaultMeet Videohovory', d:'Neomezené soukromé videohovory bez registrace hostů', pitch:'Pošli odkaz a volej si bez časových limitů a bez záznamu na cizích serverech.', type:'frame', target:'/meet' },
+      // AI & MÉDIA V PROHLÍŽEČI
+      { id:'ai', cat:'AI & Komunikace', ico:'ai', c1:'#A855F7', c2:'#6366F1', brand:'VAULTAI', badge:'MULTI-LLM', t:'VaultAI Studio', d:'Chat s Groq, Gemini nebo tvým lokálním GPU (Ollama)', pitch:'Vlastní AI asistent s indexací tvých dokumentů.', type:'frame', target:'/ai', flagship:true },
+      { id:'astra', cat:'AI & Komunikace', ico:'eye', c1:'#8B5CF6', c2:'#7C3AED', brand:'VAULTASTRA', badge:'VISION AI', t:'VaultAstra Kamera AI', d:'Vizuální AI učitel s kamerou a studijními kartičkami', pitch:'Ukaž kameře úlohu ze školy a získej vysvětlení.', type:'frame', target:'/astra' },
+      { id:'genie', cat:'AI & Komunikace', ico:'notes', c1:'#EC4899', c2:'#9333EA', brand:'VAULTGENIE', badge:'GENERATOR', t:'VaultGenie Prezentace', d:'Tvorba přehledných prezentací z tématu', pitch:'Převod osnovy na prezentaci připravenou k promítání.', type:'frame', target:'/genie' },
+      { id:'music', cat:'AI & Komunikace', ico:'music', c1:'#10B981', c2:'#059669', brand:'VAULTBEATS', badge:'HI-FI AUDIO', t:'VaultBeats (v OS)', d:'Vestavěný přehrávač hudby v OS se spektrem', pitch:'Streamuj vlastní MP3/FLAC přímo v OS.', type:'app', target:'music' },
+      { id:'cinema', cat:'AI & Komunikace', ico:'film', c1:'#F43F5E', c2:'#BE123C', brand:'VAULTFLIX', badge:'HTTP 206', t:'VaultFlix (v OS)', d:'Rychlý vestavěný přehrávač videí ze VFS', pitch:'Rychlé spuštění videa bez opuštění OS.', type:'app', target:'cinema' },
+      { id:'watch', cat:'AI & Komunikace', ico:'film', c1:'#FB7185', c2:'#E11D48', brand:'VAULTWATCH', badge:'SYNC ROOM', t:'Watch Party', d:'Společné sledování videa s rodinou či přáteli', pitch:'Sledujte stejný film na vteřinu přesně odkudkoliv.', type:'frame', target:'/watch' },
+      { id:'gallery', cat:'AI & Komunikace', ico:'photo', c1:'#38BDF8', c2:'#0284C7', brand:'VAULTGALLERY', badge:'LIGHTBOX', t:'VaultPhotos Galerie', d:'Rychlé prohlížení fotek z celého VFS', pitch:'Čistá mřížka všech obrázků s celoobrazovkovým náhledem.', type:'app', target:'gallery' },
+      { id:'meet', cat:'AI & Komunikace', ico:'video', c1:'#14B8A6', c2:'#0D9488', brand:'VAULTMEET', badge:'WEBRTC P2P', t:'VaultMeet Videohovory', d:'Neomezené soukromé videohovory bez registrace hostů', pitch:'Volej si soukromě bez časových limitů.', type:'frame', target:'/meet' },
 
-      // 4. BYZNYS, FINANCE & OBCHOD
-      { id:'shop', cat:'Byznys, Finance & Obchod', ico:'shop', c1:'#10B981', c2:'#047857', brand:'VAULTCOMMERCE', badge:'0% PROVIZE', t:'VaultCommerce QR Shop', d:'Prodej digitálních souborů ze VFS přes SPAYD QR', pitch:'Prodávej soubory, kurzy nebo licence napřímo z úložiště s nulovou provizí a PDF fakturou.', type:'frame', target:'/shop', flagship:true },
-      { id:'store', cat:'Byznys, Finance & Obchod', ico:'shop', c1:'#059669', c2:'#065F46', brand:'VAULTSTORE', badge:'STRIPE', t:'VaultStore Pokladna', d:'Klasický obchod a předplatné přes Stripe Checkout', pitch:'Automatické fakturace, předplatná a e-mailové potvrzení objednávek.', type:'frame', target:'/commerce' },
-      { id:'split', cat:'Byznys, Finance & Obchod', ico:'wallet', c1:'#F59E0B', c2:'#D97706', brand:'VAULTSPLIT', badge:'SPAYD QR', t:'VaultSplit & Záruky', d:'Rozpočítání výdajů ve skupině a hlídač záruk', pitch:'Okamžité vyrovnání útraty přes český bankovní QR kód a archivace účtenek.', type:'frame', target:'/split' },
-      { id:'bio', cat:'Byznys, Finance & Obchod', ico:'card', c1:'#3B82F6', c2:'#2563EB', brand:'VAULTBIO', badge:'REZERVACE', t:'VaultBio Vizitka & Termíny', d:'Osobní profilová stránka s rezervačním kalendářem', pitch:'Vlastní profesní vizitka na tvé doméně s příjmem rezervací od klientů.', type:'frame', target:'/bio-admin' },
-      { id:'partners', cat:'Byznys, Finance & Obchod', ico:'brief', c1:'#6366F1', c2:'#4F46E5', brand:'VAULTPARTNER', badge:'WHITE-LABEL', t:'B2B Partners & Branding', d:'Správa vlastního loga, barev a partnerských uzlů', pitch:'Přizpůsob VaultGrid své firmě nebo zákazníkům pod vlastní značkou a barvami.', type:'frame', target:'/partners' },
-      { id:'growth', cat:'Byznys, Finance & Obchod', ico:'gift', c1:'#EC4899', c2:'#DB2777', brand:'VAULTREWARDS', badge:'+KAPACITA', t:'Pozvánky & Bonusy', d:'Doporučovací kódy a odměny v úložišti', pitch:'Rozšiř kapacitu své instance sdílením pozvánek v rámci komunity.', type:'frame', target:'/growth' },
-      { id:'welcome', cat:'Byznys, Finance & Obchod', ico:'globe', c1:'#0EA5E9', c2:'#0284C7', brand:'VAULTWEB', badge:'PORTÁL', t:'Veřejná Vstupní Stránka', d:'Kalkulačka úspor a rychlá registrace nového účtu', pitch:'Prezentace projektu a automatický onboarding nových uživatelů.', type:'ext', target:'/welcome' },
-
-      // 5. BEZPEČNOST, SYSTÉM & STAŽENÍ
-      { id:'pass', cat:'Bezpečnost, Systém & Klienti', ico:'lock', c1:'#10B981', c2:'#047857', brand:'VAULTPASS', badge:'ZERO-KNOWLEDGE', t:'VaultPass Trezor Hesel', d:'Klientské šifrování AES-256-GCM + nouzové dědictví', pitch:'Hesla se šifrují přímo v prohlížeči (PBKDF2 + AES-GCM) — server vidí jen nečitelné bloky.', type:'frame', target:'/pass', flagship:true },
-      { id:'sec', cat:'Bezpečnost, Systém & Klienti', ico:'shield', c1:'#EF4444', c2:'#DC2626', brand:'VAULTSHIELD', badge:'WAF A+', t:'Security Shield & WAF', d:'Ochrana hlaviček A+, IP bany a SSRF kontrola', pitch:'Aktivní obrana uzlu proti útokům, blokace podezřelých IP a bezpečnostní audit.', type:'frame', target:'/security' },
-      { id:'factory', cat:'Bezpečnost, Systém & Klienti', ico:'server', c1:'#6366F1', c2:'#4338CA', brand:'VAULTFACTORY', badge:'PROVISIONING', t:'Server Factory & Flotila', d:'Vytvoření a registrace nového serveru za 3 sekundy', pitch:'Generuj nové izolované uzly flotily včetně instalačního skriptu na míru.', type:'frame', target:'/factory' },
-      { id:'heal', cat:'Bezpečnost, Systém & Klienti', ico:'heal', c1:'#22C55E', c2:'#16A34A', brand:'VAULTHEAL', badge:'AUTO-OPRAVY', t:'Self-Healing Diagnostika', d:'Kontrola SQLite WAL, údržba a oprava WebDAV .reg', pitch:'Automatické čištění dočasných dat, kontrola integrity a opravy pro Windows 11.', type:'frame', target:'/diagnostics' },
-      { id:'term', cat:'Bezpečnost, Systém & Klienti', ico:'term', c1:'#14B8A6', c2:'#0F766E', brand:'VAULTSHELL', badge:'CLI', t:'Diagnostic Shell', d:'Příkazová řádka systému (stats, db, delta, help)', pitch:'Rychlá konzolová diagnostika stavu databáze, úložiště a síťových peerů.', type:'app', target:'terminal' },
-      { id:'admin', cat:'Bezpečnost, Systém & Klienti', ico:'users', c1:'#F59E0B', c2:'#D97706', brand:'VAULTAUTH', badge:'RBAC & RULES', t:'Uživatelé, Drop & Pravidla', d:'Správa rolí, API tokenů, VaultDrop a automatizací', pitch:'Plná kontrola nad oprávněním členů, upload portály a pravidly pro soubory.', type:'app', target:'admin' },
-      { id:'status', cat:'Bezpečnost, Systém & Klienti', ico:'heal', c1:'#38BDF8', c2:'#0284C7', brand:'VAULTSTATUS', badge:'UPTIME', t:'Veřejný Status Portál', d:'Přehled dostupnosti služeb a odezvy uzlu', pitch:'Transparentní stavový portál pro tebe i uživatele tvého serveru.', type:'frame', target:'/status' },
-      { id:'guides', cat:'Bezpečnost, Systém & Klienti', ico:'book', c1:'#8B5CF6', c2:'#6D28D9', brand:'VAULTDOCS', badge:'MANUÁLY', t:'Centrum Návodů', d:'Dokumentace, klávesové zkratky a tipy k nastavení', pitch:'Krok za krokem od prvního spuštění až po připojení virtuálního disku.', type:'frame', target:'/guides' },
-      { id:'exe', cat:'Bezpečnost, Systém & Klienti', ico:'down', c1:'#0EA5E9', c2:'#2563EB', brand:'WINDOWS AGENT', badge:'DISK V:\\', t:'Windows 11 Setup (.EXE)', d:'Virtuální disk V:\\, WebRTC Host a Wake-on-LAN', pitch:'Nativní klient pro Windows včetně automatické úpravy WebDAV limitu na 4 GB.', type:'ext', target:'/api/agent/download-exe' },
-      { id:'apk', cat:'Bezpečnost, Systém & Klienti', ico:'down', c1:'#10B981', c2:'#059669', brand:'ANDROID & TV', badge:'.APK KLIENT', t:'Mobilní & TV Aplikace', d:'Automatická záloha fotek a rychlý přístup z TV', pitch:'Nativní instalační balíček pro Android telefony, tablety a chytré televize.', type:'ext', target:'/api/agent/download-apk' }
+      // BYZNYS, BEZPEČNOST & SYSTÉM
+      { id:'pass', cat:'Bezpečnost & Systém', ico:'lock', c1:'#10B981', c2:'#047857', brand:'VAULTPASS', badge:'ZERO-KNOWLEDGE', t:'VaultPass Trezor Hesel', d:'Klientské šifrování AES-256-GCM + nouzové dědictví', pitch:'Hesla šifrovaná přímo v prohlížeči.', type:'frame', target:'/pass', flagship:true, perm:'vfs' },
+      { id:'shop', cat:'Bezpečnost & Systém', ico:'shop', c1:'#10B981', c2:'#047857', brand:'VAULTCOMMERCE', badge:'0% PROVIZE', t:'VaultCommerce QR Shop', d:'Prodej souborů ze VFS přes SPAYD QR', pitch:'Prodávej soubory s nulovou provizí a PDF fakturou.', type:'frame', target:'/shop', perm:'admin' },
+      { id:'split', cat:'Bezpečnost & Systém', ico:'wallet', c1:'#F59E0B', c2:'#D97706', brand:'VAULTSPLIT', badge:'SPAYD QR', t:'VaultSplit & Záruky', d:'Rozpočítání výdajů a hlídač záruk', pitch:'Vyrovnání útraty přes QR kód a archivace účtenek.', type:'frame', target:'/split' },
+      { id:'sec', cat:'Bezpečnost & Systém', ico:'shield', c1:'#EF4444', c2:'#DC2626', brand:'VAULTSHIELD', badge:'WAF A+', t:'Security Shield & WAF', d:'Ochrana hlaviček A+, IP bany a SSRF kontrola', pitch:'Aktivní obrana uzlu proti útokům.', type:'frame', target:'/security', perm:'admin' },
+      { id:'factory', cat:'Bezpečnost & Systém', ico:'server', c1:'#6366F1', c2:'#4338CA', brand:'VAULTFACTORY', badge:'PROVISIONING', t:'Server Factory & Flotila', d:'Vytvoření a registrace nového serverového uzlu', pitch:'Generuj nové izolované uzly flotily.', type:'frame', target:'/factory', perm:'admin' },
+      { id:'heal', cat:'Bezpečnost & Systém', ico:'heal', c1:'#22C55E', c2:'#16A34A', brand:'VAULTHEAL', badge:'AUTO-OPRAVY', t:'Self-Healing Diagnostika', d:'Kontrola SQLite WAL a oprava WebDAV .reg', pitch:'Automatická údržba a kontrola integrity.', type:'frame', target:'/diagnostics', perm:'admin' },
+      { id:'term', cat:'Bezpečnost & Systém', ico:'term', c1:'#14B8A6', c2:'#0F766E', brand:'VAULTSHELL', badge:'CLI', t:'Diagnostic Shell', d:'Příkazová řádka systému', pitch:'Rychlá konzolová diagnostika stavu databáze.', type:'app', target:'terminal', perm:'admin' },
+      { id:'admin', cat:'Bezpečnost & Systém', ico:'users', c1:'#F59E0B', c2:'#D97706', brand:'VAULTAUTH', badge:'RBAC & RULES', t:'Uživatelé, Drop & Pravidla', d:'Správa rolí, API tokenů a automatizací', pitch:'Plná kontrola nad oprávněními a automatizacemi.', type:'app', target:'admin', perm:'admin' },
+      { id:'welcome', cat:'Bezpečnost & Systém', ico:'globe', c1:'#0EA5E9', c2:'#0284C7', brand:'VAULTWEB', badge:'MARKETING', t:'Veřejný Portál (/welcome)', d:'Produktová prezentace a kalkulačka úspor', pitch:'Ukázkový marketingový portál systému VaultGrid.', type:'ext', target:'/welcome' },
+      { id:'exe', cat:'Bezpečnost & Systém', ico:'down', c1:'#0EA5E9', c2:'#2563EB', brand:'WINDOWS AGENT', badge:'DISK V:\\', t:'Windows 11 Setup (.EXE)', d:'Virtuální disk V:\\, WebRTC Host a Wake-on-LAN', pitch:'Nativní klient pro Windows.', type:'ext', target:'/api/agent/download-exe', perm:'vfs' },
+      { id:'apk', cat:'Bezpečnost & Systém', ico:'down', c1:'#10B981', c2:'#059669', brand:'ANDROID & TV', badge:'.APK KLIENT', t:'Mobilní & TV Aplikace', d:'Záloha fotek a rychlý přístup z TV', pitch:'Nativní instalační balíček pro Android a TV.', type:'ext', target:'/api/agent/download-apk' }
     ];
 
+    function hasPerm(perm) {
+      if (!perm) return true;
+      const p = BOOT.active_profile;
+      if (!p) return true;
+      if (perm === 'family' || perm === 'admin') return Boolean(p.can_manage_family);
+      if (perm === 'upload') return Boolean(p.can_upload_media || p.can_manage_family);
+      if (perm === 'pc') return Boolean(p.can_access_pc || p.can_manage_family);
+      if (perm === 'vfs') return Boolean(p.can_access_vfs || p.can_manage_family);
+      return true;
+    }
+
+    async function lockActiveProfile() {
+      await fetch('/api/family/profiles/lock', { method: 'POST' });
+      location.href = '/profiles';
+    }
+
+    function applyProfilePermissions() {
+      const p = BOOT.active_profile;
+      const pBtn = document.getElementById('tb-profile-btn');
+      const ccLbl = document.getElementById('cc-prof-lbl');
+      if (p && pBtn) {
+        const av = p.avatar_url
+          ? `<img src="${esc(p.avatar_url)}" style="width:18px;height:18px;border-radius:5px;object-fit:cover;">`
+          : `<span style="width:8px;height:8px;border-radius:50%;background:${esc(p.avatar_c1||'#38BDF8')};display:inline-block;"></span>`;
+        pBtn.innerHTML = `${av} ${esc(p.name)}`;
+      }
+      if (p && ccLbl) ccLbl.textContent = `Profil: ${p.name} (${p.role}, ${p.max_rating}+)`;
+
+      const show = (id, cond) => { const el = document.getElementById(id); if (el) el.style.display = cond ? '' : 'none'; };
+      show('dk-vfs', hasPerm('vfs'));
+      show('dk-studio', hasPerm('admin'));
+      show('dk-toolkit', hasPerm('admin'));
+      show('dk-terminal', hasPerm('admin'));
+      show('dk-admin', hasPerm('admin'));
+      show('dk-family', hasPerm('family'));
+      show('dk-rtc', hasPerm('pc'));
+      show('tb-rtc-btn', hasPerm('pc'));
+      show('cc-fam-btn', hasPerm('family'));
+      show('cc-ms-btn', hasPerm('upload'));
+      const msTop = document.getElementById('tb-media-studio');
+      if (msTop) msTop.style.display = hasPerm('upload') ? 'inline-flex' : 'none';
+    }
+
     function getPinnedIds() {
-      try { return JSON.parse(localStorage.getItem('vg_suite_pins') || '["vfs","media","rtc","pass"]'); }
-      catch (e) { return ['vfs', 'media', 'rtc', 'pass']; }
+      try { return JSON.parse(localStorage.getItem('vg_suite_pins') || '["media","vfs","rtc","family"]'); }
+      catch (e) { return ['media', 'vfs', 'rtc', 'family']; }
     }
     function togglePin(id, ev) {
       if (ev) ev.stopPropagation();
@@ -424,21 +464,22 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
 
     function renderAllApps(q) {
       q = (q || '').trim().toLowerCase();
+      const visibleProducts = ALL_PRODUCTS.filter(p => hasPerm(p.perm));
       const pins = getPinnedIds();
-      const recents = getRecentIds().map(id => ALL_PRODUCTS.find(p => p.id === id)).filter(Boolean);
+      const recents = getRecentIds().map(id => visibleProducts.find(p => p.id === id)).filter(Boolean);
 
       const totEl = document.getElementById('suite-total');
       const pinEl = document.getElementById('suite-pinned');
       const nodeEl = document.getElementById('suite-node');
-      if (totEl) totEl.textContent = ALL_PRODUCTS.length;
+      if (totEl) totEl.textContent = visibleProducts.length;
       if (pinEl) pinEl.textContent = pins.length;
       if (nodeEl) nodeEl.textContent = (BOOT.config && BOOT.config.node_id) || 'master';
 
-      const allCats = ['ALL', ...new Set(ALL_PRODUCTS.map(p => p.cat))];
+      const allCats = ['ALL', ...new Set(visibleProducts.map(p => p.cat))];
       const catBox = document.getElementById('suite-cats');
       if (catBox) {
         catBox.innerHTML = allCats.map(c => {
-          const cnt = c === 'ALL' ? ALL_PRODUCTS.length : ALL_PRODUCTS.filter(p => p.cat === c).length;
+          const cnt = c === 'ALL' ? visibleProducts.length : visibleProducts.filter(p => p.cat === c).length;
           return `<button class="vg-cat-pill ${SUITE_CAT===c?'active':''}" onclick="setSuiteCat('${esc(c)}')">${c==='ALL'?'Všechny ('+cnt+')':esc(c)+' ('+cnt+')'}</button>`;
         }).join('');
       }
@@ -446,8 +487,8 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
       const hiBox = document.getElementById('suite-highlights');
       if (hiBox) {
         if (!q && SUITE_CAT === 'ALL') {
-          const flagshipList = ALL_PRODUCTS.filter(p => pins.includes(p.id)).slice(0, 4);
-          const listToUse = flagshipList.length ? flagshipList : ALL_PRODUCTS.filter(p => p.flagship).slice(0, 4);
+          const flagshipList = visibleProducts.filter(p => pins.includes(p.id)).slice(0, 4);
+          const listToUse = flagshipList.length ? flagshipList : visibleProducts.filter(p => p.flagship).slice(0, 4);
           const recentStrip = recents.length ? `
             <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin-bottom:16px;">
               <span style="font-size:11.5px; font-weight:800; color:var(--dim); text-transform:uppercase;">Naposledy spuštěné:</span>
@@ -480,7 +521,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
         }
       }
 
-      const filtered = ALL_PRODUCTS.filter(p => {
+      const filtered = visibleProducts.filter(p => {
         if (SUITE_CAT !== 'ALL' && p.cat !== SUITE_CAT) return false;
         if (!q) return true;
         return p.t.toLowerCase().includes(q) || p.d.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q) || p.pitch.toLowerCase().includes(q) || p.cat.toLowerCase().includes(q);
@@ -652,7 +693,10 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
       try {
         const r = await fetch('/api/bootstrap');
         if (r.ok) {
+          const prevProf = BOOT.active_profile;
           BOOT = await r.json();
+          if (!BOOT.active_profile && prevProf) BOOT.active_profile = prevProf;
+          applyProfilePermissions();
           if (typeof renderHub === 'function') renderHub();
           if (ACTIVE_APP === 'allapps') renderAllApps(document.getElementById('allapps-q')?.value || '');
           else if (ACTIVE_APP === 'vfs' && typeof renderVfs === 'function') renderVfs();
@@ -717,16 +761,19 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
 
     function onOmni(q) {
       q = (q || '').trim().toLowerCase();
-      OMNI = ALL_PRODUCTS.filter(p => !q || p.t.toLowerCase().includes(q) || p.d.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q) || p.cat.toLowerCase().includes(q))
+      OMNI = ALL_PRODUCTS.filter(p => hasPerm(p.perm) && (!q || p.t.toLowerCase().includes(q) || p.d.toLowerCase().includes(q) || p.brand.toLowerCase().includes(q) || p.cat.toLowerCase().includes(q)))
         .map(p => ({ svg: vgSvg(p.ico, 16), c: p.c1, t: p.t, d: `${p.brand} • ${p.d}`, fn: () => launchProduct(p) }));
 
-      (BOOT.files || []).filter(f => !f.trashed && (!q || f.name.toLowerCase().includes(q))).slice(0, 6).forEach(f => {
-        OMNI.push({ svg: vgSvg('drive', 16), c: '#38BDF8', t: f.name, d: 'Soubor VFS', fn: () => { if (typeof openQuickLook === 'function') openQuickLook(f.id); else openApp('vfs'); } });
-      });
+      if (hasPerm('vfs')) {
+        (BOOT.files || []).filter(f => !f.trashed && (!q || f.name.toLowerCase().includes(q))).slice(0, 6).forEach(f => {
+          OMNI.push({ svg: vgSvg('drive', 16), c: '#38BDF8', t: f.name, d: 'Soubor VFS', fn: () => { if (typeof openQuickLook === 'function') openQuickLook(f.id); else openApp('vfs'); } });
+        });
+      }
 
       const sysCmds = [
         { k:'motiv obsidian tmavy', svg: vgSvg('hub',16), c:'#6366F1', t:'Motiv: Obsidian (Tmavý)', d:'Přepnout barevné téma', fn: () => setTheme('obsidian') },
         { k:'motiv svetly light', svg: vgSvg('hub',16), c:'#0EA5E9', t:'Motiv: Světlý režim', d:'Přepnout barevné téma', fn: () => setTheme('light') },
+        { k:'zamknout profil pin', svg: vgSvg('lock',16), c:'#E5A00D', t:'Zamknout a přepnout profil', d:'Návrat na výběr profilu s PINem', fn: () => lockActiveProfile() },
         { k:'centrum panel nastaveni', svg: vgSvg('heal',16), c:'#10B981', t:'Otevřít Systémové centrum', d:'Telemetrie, rychlé poznámky & motivy', fn: () => toggleDrawer() }
       ];
       sysCmds.forEach(s => { if (!q || s.k.includes(q) || s.t.toLowerCase().includes(q)) OMNI.push(s); });
@@ -768,6 +815,7 @@ HORIZON_SHELL_HTML = r"""<!DOCTYPE html>
     PREFS.sound_fx = localStorage.getItem('vg_hx_sound_fx') === '1';
     PREFS.reduce_motion = localStorage.getItem('vg_hx_reduce_motion') === '1';
     applyPrefs();
+    applyProfilePermissions();
     const scratchEl = document.getElementById('cc-scratch');
     if (scratchEl) scratchEl.value = localStorage.getItem('vg_cc_scratch') || '';
     const cu = document.getElementById('cc-user');
