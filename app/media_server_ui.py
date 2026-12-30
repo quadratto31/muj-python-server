@@ -9,8 +9,12 @@ def register_media_server_ui(app, ctx: Dict[str, Any]) -> None:
 
     @router.get("/media", response_class=HTMLResponse)
     def media_server_page(request: Request):
-        if not current_user(request):
+        u = current_user(request)
+        if not u:
             return RedirectResponse(url="/", status_code=302)
+        if hasattr(app.state, "get_active_profile"):
+            if not app.state.get_active_profile(request, u):
+                return RedirectResponse(url="/profiles?next=/media", status_code=302)
         return HTMLResponse(MEDIA_SERVER_HTML)
 
     app.include_router(router)
@@ -35,30 +39,14 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
   </style>
   <style>
     :root {
-      --bg-0: #06080E;
-      --bg-1: #0D121D;
-      --bg-2: #151C2C;
-      --bg-glass: rgba(10, 14, 24, 0.84);
-      --border: rgba(255, 255, 255, 0.085);
-      --border-hi: rgba(255, 255, 255, 0.18);
-      --text: #F8FAFC;
-      --muted: #94A3B8;
-      --dim: #64748B;
-      --amber: #E5A00D;
-      --amber-soft: rgba(229, 160, 13, 0.16);
-      --cyan: #38BDF8;
-      --cyan-soft: rgba(56, 189, 248, 0.15);
-      --ok: #22C55E;
-      --spring: cubic-bezier(0.22, 1, 0.36, 1);
+      --bg-0: #06080E; --bg-1: #0D121D; --bg-2: #151C2C; --bg-glass: rgba(10, 14, 24, 0.84);
+      --border: rgba(255, 255, 255, 0.085); --border-hi: rgba(255, 255, 255, 0.18);
+      --text: #F8FAFC; --muted: #94A3B8; --dim: #64748B;
+      --amber: #E5A00D; --amber-soft: rgba(229, 160, 13, 0.16);
+      --cyan: #38BDF8; --cyan-soft: rgba(56, 189, 248, 0.15);
+      --ok: #22C55E; --spring: cubic-bezier(0.22, 1, 0.36, 1);
     }
-    body.kids-mode {
-      --bg-0: #071318;
-      --bg-1: #0D1F28;
-      --bg-2: #132D3A;
-      --amber: #22C55E;
-      --amber-soft: rgba(34, 197, 94, 0.2);
-      --cyan: #38BDF8;
-    }
+    body.kids-mode { --bg-0: #071318; --bg-1: #0D1F28; --bg-2: #132D3A; --amber: #22C55E; --amber-soft: rgba(34, 197, 94, 0.2); --cyan: #38BDF8; }
     body.tv-mode { font-size: 16px; }
     body.tv-mode .vm-rail { grid-auto-columns: 215px; gap: 20px; }
     body.tv-mode .vm-rail.wide { grid-auto-columns: 330px; }
@@ -66,92 +54,40 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
 
     * { box-sizing: border-box; }
     html, body { height: 100%; }
-    body {
-      margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
-      background: var(--bg-0); color: var(--text); overflow: hidden;
-      -webkit-font-smoothing: antialiased; font-size: 13.5px;
-    }
+    body { margin: 0; font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif; background: var(--bg-0); color: var(--text); overflow: hidden; -webkit-font-smoothing: antialiased; font-size: 13.5px; }
     .mono { font-family: 'JetBrains Mono', monospace; font-variant-numeric: tabular-nums; }
     ::-webkit-scrollbar { width: 7px; height: 7px; }
     ::-webkit-scrollbar-thumb { background: rgba(148,163,184,0.24); border-radius: 99px; }
 
-    /* FOCUS ENGINE PRO TV DÁLKOVÝ OVLADAČ */
     .vm-focusable:focus, .vm-focusable:focus-visible, .btn:focus-visible, .vm-nav-btn:focus-visible {
-      outline: none !important;
-      box-shadow: 0 0 0 3px var(--amber), 0 0 28px rgba(229,160,13,0.45) !important;
-      border-color: var(--amber) !important;
+      outline: none !important; box-shadow: 0 0 0 3px var(--amber), 0 0 28px rgba(229,160,13,0.45) !important; border-color: var(--amber) !important;
     }
 
-    /* AMBIENT BACKDROP */
-    .vm-backdrop {
-      position: fixed; inset: 0; z-index: 0; pointer-events: none;
-      background-size: cover; background-position: center;
-      filter: blur(60px) saturate(1.4) brightness(0.28);
-      transform: scale(1.14); opacity: 0.58; transition: background-image 0.6s ease, opacity 0.5s ease;
-    }
-    .vm-backdrop-grad {
-      position: fixed; inset: 0; z-index: 0; pointer-events: none;
-      background: radial-gradient(circle at 78% 15%, var(--amber-soft), transparent 48%),
-                  radial-gradient(circle at 18% 85%, var(--cyan-soft), transparent 52%),
-                  linear-gradient(180deg, rgba(6,8,14,0.5) 0%, var(--bg-0) 84%);
-    }
+    .vm-backdrop { position: fixed; inset: 0; z-index: 0; pointer-events: none; background-size: cover; background-position: center; filter: blur(60px) saturate(1.4) brightness(0.28); transform: scale(1.14); opacity: 0.58; transition: background-image 0.6s ease, opacity 0.5s ease; }
+    .vm-backdrop-grad { position: fixed; inset: 0; z-index: 0; pointer-events: none; background: radial-gradient(circle at 78% 15%, var(--amber-soft), transparent 48%), radial-gradient(circle at 18% 85%, var(--cyan-soft), transparent 52%), linear-gradient(180deg, rgba(6,8,14,0.5) 0%, var(--bg-0) 84%); }
 
-    /* LAYOUT */
-    .vm-shell {
-      position: relative; z-index: 1;
-      display: grid; grid-template-columns: 235px 1fr;
-      height: 100vh; width: 100vw; overflow: hidden;
-    }
+    .vm-shell { position: relative; z-index: 1; display: grid; grid-template-columns: 235px 1fr; height: 100vh; width: 100vw; overflow: hidden; }
     @media (max-width: 860px) {
       .vm-shell { grid-template-columns: 1fr; grid-template-rows: 1fr 60px; }
-      .vm-side {
-        order: 2; flex-direction: row !important; width: 100% !important; height: 60px !important;
-        border-right: none !important; border-top: 1px solid var(--border);
-        padding: 6px 10px !important; overflow-x: auto; justify-content: space-around !important;
-      }
+      .vm-side { order: 2; flex-direction: row !important; width: 100% !important; height: 60px !important; border-right: none !important; border-top: 1px solid var(--border); padding: 6px 10px !important; overflow-x: auto; justify-content: space-around !important; }
       .vm-side-brand, .vm-side-foot, .vm-side-sep, .vm-nav-lbl { display: none !important; }
       .vm-nav { flex-direction: row !important; gap: 4px; }
     }
 
-    .vm-side {
-      background: var(--bg-glass); backdrop-filter: blur(28px);
-      border-right: 1px solid var(--border);
-      padding: 18px 12px; display: flex; flex-direction: column; justify-content: space-between;
-      overflow-y: auto; z-index: 30;
-    }
+    .vm-side { background: var(--bg-glass); backdrop-filter: blur(28px); border-right: 1px solid var(--border); padding: 18px 12px; display: flex; flex-direction: column; justify-content: space-between; overflow-y: auto; z-index: 30; }
     .vm-side-brand { display: flex; align-items: center; gap: 11px; padding: 4px 8px 16px; cursor: pointer; }
-    .vm-logo-box {
-      width: 36px; height: 36px; border-radius: 10px;
-      background: linear-gradient(135deg, var(--amber), #F97316);
-      display: grid; place-items: center; color: #090B10; font-weight: 900;
-      box-shadow: 0 8px 22px var(--amber-soft); flex-shrink: 0;
-    }
+    .vm-logo-box { width: 36px; height: 36px; border-radius: 10px; background: linear-gradient(135deg, var(--amber), #F97316); display: grid; place-items: center; color: #090B10; font-weight: 900; box-shadow: 0 8px 22px var(--amber-soft); flex-shrink: 0; }
     .vm-nav { display: flex; flex-direction: column; gap: 4px; }
-    .vm-nav-btn {
-      display: flex; align-items: center; gap: 11px; padding: 10px 12px;
-      border-radius: 11px; border: 1px solid transparent; background: transparent;
-      color: var(--muted); font-weight: 600; font-size: 13.5px; cursor: pointer;
-      transition: 0.16s var(--spring); text-align: left; text-decoration: none;
-    }
+    .vm-nav-btn { display: flex; align-items: center; gap: 11px; padding: 10px 12px; border-radius: 11px; border: 1px solid transparent; background: transparent; color: var(--muted); font-weight: 600; font-size: 13.5px; cursor: pointer; transition: 0.16s var(--spring); text-align: left; text-decoration: none; }
     .vm-nav-btn:hover { background: rgba(255,255,255,0.06); color: var(--text); }
     .vm-nav-btn.active { background: var(--amber-soft); border-color: rgba(229,160,13,0.4); color: var(--amber); }
     .vm-nav-btn svg { width: 18px; height: 18px; flex-shrink: 0; stroke-width: 2; }
     .vm-side-sep { height: 1px; background: var(--border); margin: 12px 6px; }
 
-    /* MAIN + TOPBAR */
     .vm-main { display: flex; flex-direction: column; min-width: 0; height: 100%; overflow: hidden; }
-    .vm-top {
-      height: 62px; padding: 0 24px; flex-shrink: 0;
-      background: rgba(6,8,14,0.72); backdrop-filter: blur(22px);
-      border-bottom: 1px solid var(--border);
-      display: flex; align-items: center; justify-content: space-between; gap: 12px; z-index: 25;
-    }
+    .vm-top { height: 62px; padding: 0 24px; flex-shrink: 0; background: rgba(6,8,14,0.72); backdrop-filter: blur(22px); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 12px; z-index: 25; }
     .vm-search-wrap { position: relative; flex: 1; max-width: 420px; }
-    .vm-search {
-      width: 100%; padding: 9px 14px 9px 36px; border-radius: 99px;
-      background: rgba(255,255,255,0.06); border: 1px solid var(--border);
-      color: var(--text); font-size: 13px; outline: none; transition: 0.18s;
-    }
+    .vm-search { width: 100%; padding: 9px 14px 9px 36px; border-radius: 99px; background: rgba(255,255,255,0.06); border: 1px solid var(--border); color: var(--text); font-size: 13px; outline: none; transition: 0.18s; }
     .vm-search:focus { border-color: var(--amber); background: rgba(255,255,255,0.1); }
     .vm-search-ico { position: absolute; left: 12px; top: 10px; color: var(--dim); pointer-events: none; }
 
@@ -160,12 +96,7 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     .vm-view.active { display: block; }
     @keyframes vmIn { from { opacity:0; transform:translateY(8px); } to { opacity:1; transform:translateY(0); } }
 
-    .btn {
-      display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-      padding: 9px 16px; border-radius: 10px; border: 1px solid var(--border-hi);
-      background: rgba(255,255,255,0.07); color: var(--text); font-weight: 700; font-size: 12.5px;
-      cursor: pointer; text-decoration: none; transition: 0.18s var(--spring); white-space: nowrap;
-    }
+    .btn { display: inline-flex; align-items: center; justify-content: center; gap: 7px; padding: 9px 16px; border-radius: 10px; border: 1px solid var(--border-hi); background: rgba(255,255,255,0.07); color: var(--text); font-weight: 700; font-size: 12.5px; cursor: pointer; text-decoration: none; transition: 0.18s var(--spring); white-space: nowrap; }
     .btn:hover { background: rgba(255,255,255,0.14); transform: translateY(-1px); }
     .btn-sm { padding: 6px 11px; font-size: 11.5px; border-radius: 8px; }
     .btn-amber { background: linear-gradient(135deg, var(--amber), #F59E0B); color: #090B10; border: none; font-weight: 800; box-shadow: 0 8px 24px var(--amber-soft); }
@@ -176,24 +107,13 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     .pill.ok { background: rgba(34,197,94,0.15); color: var(--ok); border-color: rgba(34,197,94,0.35); }
     .sel { padding: 7px 11px; border-radius: 9px; background: #05070B; border: 1px solid var(--border-hi); color: var(--text); font-size: 12.5px; outline: none; }
 
-    /* HERO BANNER */
-    .vm-hero {
-      position: relative; border-radius: 24px; overflow: hidden; min-height: 320px;
-      border: 1px solid var(--border-hi); margin-bottom: 28px; padding: 36px;
-      display: flex; align-items: flex-end; justify-content: space-between; gap: 22px; flex-wrap: wrap;
-      background: #0B0F18; box-shadow: 0 28px 70px rgba(0,0,0,0.72);
-    }
+    .vm-hero { position: relative; border-radius: 24px; overflow: hidden; min-height: 320px; border: 1px solid var(--border-hi); margin-bottom: 28px; padding: 36px; display: flex; align-items: flex-end; justify-content: space-between; gap: 22px; flex-wrap: wrap; background: #0B0F18; box-shadow: 0 28px 70px rgba(0,0,0,0.72); }
     .vm-hero-img { position: absolute; inset: 0; background-size: cover; background-position: center 22%; opacity: 0.58; transition: transform 0.8s ease; }
     .vm-hero:hover .vm-hero-img { transform: scale(1.03); }
-    .vm-hero-ov {
-      position: absolute; inset: 0;
-      background: linear-gradient(90deg, rgba(6,8,14,0.96) 0%, rgba(6,8,14,0.68) 55%, rgba(6,8,14,0.15) 100%),
-                  linear-gradient(180deg, transparent 35%, rgba(6,8,14,0.96) 100%);
-    }
+    .vm-hero-ov { position: absolute; inset: 0; background: linear-gradient(90deg, rgba(6,8,14,0.96) 0%, rgba(6,8,14,0.68) 55%, rgba(6,8,14,0.15) 100%), linear-gradient(180deg, transparent 35%, rgba(6,8,14,0.96) 100%); }
     .vm-hero-body { position: relative; z-index: 2; max-width: 640px; }
     .vm-hero-title { margin: 10px 0 8px; font-size: clamp(26px, 3.6vw, 46px); font-weight: 900; letter-spacing: -0.03em; line-height: 1.06; }
 
-    /* RAILS & POSTER CARDS */
     .vm-sec-hd { display: flex; align-items: center; justify-content: space-between; margin: 22px 0 12px; gap: 10px; }
     .vm-sec-title { font-size: 16.5px; font-weight: 800; letter-spacing: -0.01em; display: flex; align-items: center; gap: 8px; }
     .vm-rail { display: grid; grid-auto-flow: column; grid-auto-columns: 175px; gap: 16px; overflow-x: auto; padding: 6px 4px 16px; scroll-snap-type: x mandatory; }
@@ -203,23 +123,14 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
 
     .vm-card { scroll-snap-align: start; cursor: pointer; display: flex; flex-direction: column; gap: 8px; transition: transform 0.24s var(--spring); border-radius: 16px; padding: 3px; }
     .vm-card:hover, .vm-card:focus { transform: translateY(-4px); }
-    .vm-poster {
-      position: relative; aspect-ratio: 2/3; border-radius: 14px; overflow: hidden;
-      background: linear-gradient(155deg, #161E2E, #0B0F18);
-      border: 1px solid var(--border); box-shadow: 0 10px 26px rgba(0,0,0,0.5);
-    }
+    .vm-poster { position: relative; aspect-ratio: 2/3; border-radius: 14px; overflow: hidden; background: linear-gradient(155deg, #161E2E, #0B0F18); border: 1px solid var(--border); box-shadow: 0 10px 26px rgba(0,0,0,0.5); }
     .vm-poster.sq { aspect-ratio: 1/1; }
     .vm-poster.land { aspect-ratio: 16/9; }
     .vm-poster img { width: 100%; height: 100%; object-fit: cover; display: block; transition: transform 0.35s var(--spring); }
     .vm-card:hover .vm-poster, .vm-card:focus .vm-poster { border-color: var(--amber); box-shadow: 0 16px 34px rgba(0,0,0,0.75); }
     .vm-card:hover .vm-poster img { transform: scale(1.05); }
 
-    .vm-poster-fallback {
-      width: 100%; height: 100%; padding: 14px; display: flex; flex-direction: column; justify-content: flex-end;
-      background: radial-gradient(circle at 80% 18%, var(--amber-soft), transparent 55%),
-                  radial-gradient(circle at 18% 82%, var(--cyan-soft), transparent 55%),
-                  linear-gradient(160deg, #182032, #0A0D14);
-    }
+    .vm-poster-fallback { width: 100%; height: 100%; padding: 14px; display: flex; flex-direction: column; justify-content: flex-end; background: radial-gradient(circle at 80% 18%, var(--amber-soft), transparent 55%), radial-gradient(circle at 18% 82%, var(--cyan-soft), transparent 55%), linear-gradient(160deg, #182032, #0A0D14); }
     .vm-play-ov { position: absolute; inset: 0; background: rgba(6,8,14,0.45); opacity: 0; display: grid; place-items: center; transition: opacity 0.2s; }
     .vm-card:hover .vm-play-ov, .vm-card:focus .vm-play-ov { opacity: 1; }
     .vm-play-circle { width: 48px; height: 48px; border-radius: 50%; background: var(--amber); color: #090B10; display: grid; place-items: center; box-shadow: 0 8px 24px rgba(0,0,0,0.5); }
@@ -228,67 +139,33 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     .vm-top-badge { position: absolute; top: 8px; right: 8px; padding: 2px 7px; border-radius: 6px; background: rgba(6,8,14,0.84); border: 1px solid var(--border); font-size: 10px; font-weight: 800; color: var(--amber); }
     .vm-watched-badge { position: absolute; top: 8px; left: 8px; width: 22px; height: 22px; border-radius: 50%; background: var(--ok); color: #041208; display: grid; place-items: center; font-size: 12px; font-weight: 900; }
 
-    /* DETAIL PAGE & CAST */
-    .vm-detail-head {
-      display: grid; grid-template-columns: 235px 1fr; gap: 28px; align-items: end;
-      padding: 28px; border-radius: 22px; background: rgba(13,18,29,0.8);
-      border: 1px solid var(--border-hi); backdrop-filter: blur(22px); margin-bottom: 22px;
-    }
+    .vm-detail-head { display: grid; grid-template-columns: 235px 1fr; gap: 28px; align-items: end; padding: 28px; border-radius: 22px; background: rgba(13,18,29,0.8); border: 1px solid var(--border-hi); backdrop-filter: blur(22px); margin-bottom: 22px; }
     @media (max-width: 720px) { .vm-detail-head { grid-template-columns: 1fr; } }
     .vm-cast-row { display: grid; grid-auto-flow: column; grid-auto-columns: 112px; gap: 12px; overflow-x: auto; padding-bottom: 10px; margin-bottom: 18px; }
     .vm-cast-card { text-align: center; }
     .vm-cast-ava { width: 82px; height: 82px; border-radius: 50%; object-fit: cover; background: var(--bg-2); border: 1px solid var(--border-hi); margin: 0 auto 6px; display: block; }
-    .vm-ep-row {
-      display: grid; grid-template-columns: 56px 1fr auto; gap: 14px; align-items: center;
-      padding: 13px 16px; border-radius: 14px; background: var(--bg-1); border: 1px solid var(--border);
-      margin-bottom: 8px; transition: 0.16s;
-    }
+    .vm-ep-row { display: grid; grid-template-columns: 56px 1fr auto; gap: 14px; align-items: center; padding: 13px 16px; border-radius: 14px; background: var(--bg-1); border: 1px solid var(--border); margin-bottom: 8px; transition: 0.16s; }
     .vm-ep-row:hover { border-color: var(--amber); background: var(--bg-2); }
 
-    /* CUSTOM CINEMA VIDEO PLAYER */
     .vm-player-wrap { position: fixed; inset: 0; z-index: 300; background: #000; display: none; flex-direction: column; }
     .vm-player-wrap.open { display: flex; }
     .vm-video { width: 100%; height: 100%; object-fit: contain; background: #000; }
-    .vm-osd {
-      position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between;
-      padding: 20px 26px; pointer-events: none;
-      background: linear-gradient(180deg, rgba(0,0,0,0.78) 0%, transparent 22%, transparent 72%, rgba(0,0,0,0.88) 100%);
-      transition: opacity 0.28s ease;
-    }
+    .vm-osd { position: absolute; inset: 0; display: flex; flex-direction: column; justify-content: space-between; padding: 20px 26px; pointer-events: none; background: linear-gradient(180deg, rgba(0,0,0,0.78) 0%, transparent 22%, transparent 72%, rgba(0,0,0,0.88) 100%); transition: opacity 0.28s ease; }
     .vm-osd.hidden { opacity: 0; }
     .vm-osd-top, .vm-osd-bot, .vm-osd-mid { pointer-events: auto; }
     .vm-player-wrap.hide-cursor { cursor: none; }
     .vm-osd-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
     .vm-osd-mid { display: flex; justify-content: center; align-items: center; gap: 28px; }
-    .vm-osd-btn {
-      width: 56px; height: 56px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.24);
-      background: rgba(13,18,29,0.72); backdrop-filter: blur(10px); color: #fff;
-      display: grid; place-items: center; cursor: pointer; font-weight: 800; transition: 0.16s;
-    }
+    .vm-osd-btn { width: 56px; height: 56px; border-radius: 50%; border: 1px solid rgba(255,255,255,0.24); background: rgba(13,18,29,0.72); backdrop-filter: blur(10px); color: #fff; display: grid; place-items: center; cursor: pointer; font-weight: 800; transition: 0.16s; }
     .vm-osd-btn:hover, .vm-osd-btn:focus-visible { transform: scale(1.08); border-color: var(--amber); outline: none; }
     .vm-osd-btn.big { width: 74px; height: 74px; background: var(--amber); color: #090B10; border: none; }
     .vm-seek-bar { width: 100%; accent-color: var(--amber); cursor: pointer; height: 6px; margin-bottom: 10px; }
     .vm-osd-controls { display: flex; justify-content: space-between; align-items: center; flex-wrap: wrap; gap: 10px; }
 
-    .vm-skip-intro {
-      position: absolute; right: 28px; bottom: 112px; z-index: 22; display: none; pointer-events: auto;
-      padding: 11px 20px; border-radius: 12px; background: rgba(13,18,29,0.92); border: 2px solid var(--amber);
-      color: #fff; font-weight: 800; font-size: 13.5px; cursor: pointer; box-shadow: 0 12px 32px rgba(0,0,0,0.75);
-    }
-    .vm-upnext-box {
-      position: absolute; right: 28px; bottom: 112px; width: 320px; z-index: 20;
-      padding: 16px; border-radius: 16px; background: rgba(13,18,29,0.94);
-      border: 1px solid var(--amber); box-shadow: 0 20px 50px rgba(0,0,0,0.85);
-      display: none; pointer-events: auto;
-    }
+    .vm-skip-intro { position: absolute; right: 28px; bottom: 112px; z-index: 22; display: none; pointer-events: auto; padding: 11px 20px; border-radius: 12px; background: rgba(13,18,29,0.92); border: 2px solid var(--amber); color: #fff; font-weight: 800; font-size: 13.5px; cursor: pointer; box-shadow: 0 12px 32px rgba(0,0,0,0.75); }
+    .vm-upnext-box { position: absolute; right: 28px; bottom: 112px; width: 320px; z-index: 20; padding: 16px; border-radius: 16px; background: rgba(13,18,29,0.94); border: 1px solid var(--amber); box-shadow: 0 20px 50px rgba(0,0,0,0.85); display: none; pointer-events: auto; }
 
-    /* HI-FI BAR & NOW PLAYING */
-    .vm-music-bar {
-      position: fixed; left: 235px; right: 0; bottom: 0; height: 74px; z-index: 90;
-      background: rgba(10,14,24,0.94); backdrop-filter: blur(26px);
-      border-top: 1px solid var(--border-hi); padding: 0 22px;
-      display: none; align-items: center; justify-content: space-between; gap: 16px;
-    }
+    .vm-music-bar { position: fixed; left: 235px; right: 0; bottom: 0; height: 74px; z-index: 90; background: rgba(10,14,24,0.94); backdrop-filter: blur(26px); border-top: 1px solid var(--border-hi); padding: 0 22px; display: none; align-items: center; justify-content: space-between; gap: 16px; }
     .vm-music-bar.show { display: flex; }
     @media (max-width: 860px) { .vm-music-bar { left: 0; bottom: 60px; } }
 
@@ -298,11 +175,7 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     .vm-eq-col { display: flex; flex-direction: column; align-items: center; gap: 6px; height: 100%; justify-content: flex-end; }
     .vm-eq-col input[type="range"] { writing-mode: vertical-lr; direction: rtl; height: 90px; accent-color: var(--cyan); cursor: pointer; }
 
-    /* BEDTIME OVERLAY, MODAL & TOAST */
-    .vm-lock-ov {
-      position: fixed; inset: 0; z-index: 450; background: rgba(5,7,12,0.96); backdrop-filter: blur(18px);
-      display: none; place-items: center; text-align: center; padding: 24px;
-    }
+    .vm-lock-ov { position: fixed; inset: 0; z-index: 450; background: rgba(5,7,12,0.96); backdrop-filter: blur(18px); display: none; place-items: center; text-align: center; padding: 24px; }
     .vm-lock-ov.open { display: grid; }
     .vm-modal-bg { position: fixed; inset: 0; z-index: 350; background: rgba(2,4,10,0.84); backdrop-filter: blur(10px); display: none; place-items: center; padding: 16px; }
     .vm-modal-bg.open { display: grid; }
@@ -359,7 +232,7 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       <div class="vm-side-foot">
         <div class="vm-side-sep"></div>
         <a class="vm-nav-btn vm-focusable" id="vm-prof-card" href="/profiles?next=/media" style="background:rgba(255,255,255,0.04); border-color:var(--border); margin-bottom:6px;">
-          <span id="prof-dot" style="width:24px;height:24px;border-radius:7px;background:var(--cyan);display:grid;place-items:center;color:#05070C;font-weight:900;font-size:12px;">P</span>
+          <span id="prof-dot" style="width:26px;height:26px;border-radius:7px;background:var(--cyan);display:grid;place-items:center;color:#05070C;font-weight:900;font-size:12px;overflow:hidden;flex-shrink:0;">P</span>
           <div style="min-width:0;">
             <strong id="prof-name" style="display:block;font-size:12.5px;color:#fff;">Profil</strong>
             <span id="prof-meta" style="font-size:10.5px;color:var(--muted);">Přepnout (PIN)</span>
@@ -383,6 +256,7 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
           <button class="btn btn-sm vm-focusable" id="btn-tv-mode" onclick="toggleTvMode()">TV Režim</button>
           <a class="btn btn-sm btn-amber vm-focusable" id="top-studio-btn" href="/media/studio" style="display:none;">+ Media Studio</a>
           <a class="btn btn-sm vm-focusable" href="/profiles?next=/media">Profily</a>
+          <button class="btn btn-sm vm-focusable" onclick="lockMediaProfile()">Zamknout</button>
         </div>
       </header>
 
@@ -400,7 +274,6 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
   <!-- VLASTNÍ KINO VIDEO PŘEHRÁVAČ -->
   <div class="vm-player-wrap" id="vm-player" onmousemove="osdWake()">
     <video class="vm-video" id="vm-video" crossorigin="anonymous" onclick="vpToggle()"></video>
-
     <button class="vm-skip-intro vm-focusable" id="vm-skip-intro" onclick="vpSkipIntro()">Přeskočit intro (S) →</button>
 
     <div class="vm-upnext-box" id="vm-upnext">
@@ -462,11 +335,7 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
               <option value="28">Písmo: L</option>
             </select>
             <select class="sel" id="vp-spd" style="width:auto; padding:5px 8px; font-size:11.5px;" onchange="vpSetSpeed(this.value)">
-              <option value="0.75">0.75×</option>
-              <option value="1" selected>1×</option>
-              <option value="1.25">1.25×</option>
-              <option value="1.5">1.5×</option>
-              <option value="2">2×</option>
+              <option value="0.75">0.75×</option><option value="1" selected>1×</option><option value="1.25">1.25×</option><option value="1.5">1.5×</option><option value="2">2×</option>
             </select>
             <button class="btn btn-sm btn-amber vm-focusable" id="vp-next-btn" style="display:none;" onclick="vpPlayNextEp()">Další díl (N) →</button>
           </div>
@@ -554,7 +423,6 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     </div>
   </div>
 
-  <!-- TRAILER MODÁL & TOAST -->
   <div class="vm-modal-bg" id="vm-modal-bg" onclick="if(event.target===this)closeVmModal()">
     <div class="vm-modal" id="vm-modal"></div>
   </div>
@@ -579,16 +447,20 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       return h ? `${h}:${String(m).padStart(2,'0')}:${String(s).padStart(2,'0')}` : `${m}:${String(s).padStart(2,'0')}`;
     }
     function toast(msg) {
-      const el = document.getElementById('vm-toast');
-      el.textContent = msg; el.style.display = 'block';
+      const el = document.getElementById('vm-toast'); el.textContent = msg; el.style.display = 'block';
       clearTimeout(window._vmT); window._vmT = setTimeout(() => el.style.display = 'none', 2800);
     }
     function openVmModal(htmlStr) { document.getElementById('vm-modal').innerHTML = htmlStr; document.getElementById('vm-modal-bg').classList.add('open'); }
-    function closeVmModal() { document.getElementById('vm-modal').classList.remove('open'); document.getElementById('vm-modal').innerHTML = ''; }
+    function closeVmModal() { document.getElementById('vm-modal-bg').classList.remove('open'); document.getElementById('vm-modal').innerHTML = ''; }
     function setBackdrop(url) {
       const bg = document.getElementById('vm-bg');
       bg.style.backgroundImage = url ? `url('${url.replace(/'/g, "\\'")}')` : 'none';
       bg.style.opacity = url ? '0.62' : '0';
+    }
+
+    async function lockMediaProfile() {
+      await fetch('/api/family/profiles/lock', { method:'POST' });
+      location.href = '/profiles?next=/media';
     }
 
     function applyTvMode() {
@@ -597,9 +469,7 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       if (b) b.classList.toggle('btn-amber', TV_MODE);
     }
     function toggleTvMode() {
-      TV_MODE = !TV_MODE;
-      localStorage.setItem('vm_tv_mode', TV_MODE ? '1' : '0');
-      applyTvMode();
+      TV_MODE = !TV_MODE; localStorage.setItem('vm_tv_mode', TV_MODE ? '1' : '0'); applyTvMode();
       toast(TV_MODE ? 'TV Režim zapnut (ovládání šipkami)' : 'Klasický režim');
     }
 
@@ -611,8 +481,12 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       const pMeta = document.getElementById('prof-meta');
       const bSub = document.getElementById('vm-brand-sub');
       if (pDot) {
-        pDot.textContent = (prof.name || 'P')[0].toUpperCase();
-        pDot.style.background = prof.avatar_c1 || '#38BDF8';
+        if (prof.avatar_url) {
+          pDot.innerHTML = `<img src="${esc(prof.avatar_url)}" style="width:100%;height:100%;object-fit:cover;border-radius:7px;">`;
+        } else {
+          pDot.textContent = (prof.name || 'P')[0].toUpperCase();
+          pDot.style.background = prof.avatar_c1 || '#38BDF8';
+        }
       }
       if (pName) pName.textContent = prof.name;
       if (pMeta) pMeta.textContent = prof.kids_mode ? `Dětský (${prof.max_rating}+)` : `${prof.role} (${prof.max_rating}+)`;
@@ -640,10 +514,7 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     }
 
     async function toggleWatchlist(key) {
-      await fetch('/api/media/collection/toggle', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({ name:'Můj seznam', kind:'watchlist', item_key:key })
-      });
+      await fetch('/api/media/collection/toggle', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ name:'Můj seznam', kind:'watchlist', item_key:key }) });
       await loadAll();
       if (CUR_TAB === 'detail' && CUR_DETAIL) {
         if (CUR_DETAIL.kind === 'movie') openMovieDetail(CUR_DETAIL.key);
@@ -652,9 +523,9 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       toast('Můj seznam aktualizován');
     }
 
-    // ==================== DATA LOADING ====================
     async function loadAll() {
       const [hRes, lRes] = await Promise.all([fetch('/api/media/home'), fetch('/api/media/library')]);
+      if (hRes.status === 403 || lRes.status === 403) { location.href = '/profiles?next=/media'; return; }
       HOME = await hRes.json();
       LIB = await lRes.json();
       applyProfileUi(HOME.active_profile || LIB.active_profile);
@@ -682,7 +553,6 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       else renderActiveTab();
     }
 
-    // ==================== KARTY & DOMŮ ====================
     function posterHtml(item, badgeTxt, progObj) {
       const img = item.poster_url || item.cover_url || '';
       const pct = progObj && progObj.duration_sec > 10 ? Math.min(100, Math.round((progObj.position_sec / progObj.duration_sec) * 100)) : 0;
@@ -731,22 +601,13 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
         </div>${canUp ? '<div style="position:relative;z-index:2;"><a class="btn btn-amber vm-focusable" href="/media/studio">Otevřít Media Studio →</a></div>' : ''}</div>`;
       }
 
-      const cw = HOME.continue_watching || [];
-      const upn = HOME.up_next || [];
-      const movies = HOME.recent_movies || [];
-      const series = HOME.recent_series || [];
-      const albums = HOME.recent_albums || [];
-
+      const cw = HOME.continue_watching || [], upn = HOME.up_next || [], movies = HOME.recent_movies || [], series = HOME.recent_series || [], albums = HOME.recent_albums || [];
       const cwHtml = cw.length ? `<div class="vm-sec-hd"><div class="vm-sec-title">Pokračovat ve sledování</div></div>
         <div class="vm-rail wide">${cw.map(c => {
           const pct = c.progress && c.progress.duration_sec ? Math.round((c.progress.position_sec/c.progress.duration_sec)*100) : 0;
           const img = c.backdrop_url || c.poster_url || '';
           return `<div class="vm-card vm-focusable" tabindex="0" onclick="playFileById('${esc(c.file_id)}')">
-            <div class="vm-poster land">
-              ${img ? `<img src="${esc(img)}">` : `<div class="vm-poster-fallback"><strong>${esc(c.title)}</strong></div>`}
-              <div class="vm-play-ov"><div class="vm-play-circle">▶</div></div>
-              <div class="vm-prog-bar"><div class="vm-prog-fill" style="width:${pct}%"></div></div>
-            </div>
+            <div class="vm-poster land">${img ? `<img src="${esc(img)}">` : `<div class="vm-poster-fallback"><strong>${esc(c.title)}</strong></div>`}<div class="vm-play-ov"><div class="vm-play-circle">▶</div></div><div class="vm-prog-bar"><div class="vm-prog-fill" style="width:${pct}%"></div></div></div>
             <div><strong style="font-size:13px; display:block;">${esc(c.title)}</strong><span style="font-size:11.5px; color:var(--muted);">${esc(c.subtitle)}</span></div>
           </div>`;
         }).join('')}</div>` : '';
@@ -771,18 +632,13 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
 
       const albHtml = albums.length ? `<div class="vm-sec-hd"><div class="vm-sec-title">Hi-Fi Hudební alba</div><button class="btn btn-sm vm-focusable" onclick="openTab('music')">Hudba →</button></div>
         <div class="vm-rail">${albums.map(a => `<div class="vm-card vm-focusable" tabindex="0" onclick="openAlbumDetail('${esc(a.media_key)}')">
-          <div class="vm-poster sq">
-            ${a.cover_url ? `<img src="${esc(a.cover_url)}">` : `<div class="vm-poster-fallback"><strong>${esc(a.title)}</strong></div>`}
-            <div class="vm-play-ov"><div class="vm-play-circle">▶</div></div>
-            <span class="vm-top-badge">${esc(a.codec)}</span>
-          </div>
+          <div class="vm-poster sq">${a.cover_url ? `<img src="${esc(a.cover_url)}">` : `<div class="vm-poster-fallback"><strong>${esc(a.title)}</strong></div>`}<div class="vm-play-ov"><div class="vm-play-circle">▶</div></div><span class="vm-top-badge">${esc(a.codec)}</span></div>
           <div><strong style="font-size:13px; display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;">${esc(a.title)}</strong><span style="font-size:11.5px; color:var(--muted);">${esc(a.artist)}</span></div>
         </div>`).join('')}</div>` : '';
 
       el.innerHTML = heroHtml + cwHtml + upnHtml + movHtml + serHtml + albHtml;
     }
 
-    // ==================== FILMY, SERIÁLY, WATCHLIST ====================
     function renderMovies(q) {
       setBackdrop('');
       const el = document.getElementById('view-movies');
@@ -819,8 +675,7 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     }
 
     function castHtml(item) {
-      const cast = item.cast || [];
-      if (!cast.length) return '';
+      const cast = item.cast || []; if (!cast.length) return '';
       return `<div class="vm-sec-hd"><div class="vm-sec-title">Obsazení</div></div>
         <div class="vm-cast-row">${cast.map(a => `<div class="vm-cast-card">
           ${a.photo ? `<img class="vm-cast-ava" src="${esc(a.photo)}" loading="lazy">` : `<div class="vm-cast-ava" style="display:grid;place-items:center;font-weight:900;font-size:22px;">${esc((a.name||'A')[0])}</div>`}
@@ -834,18 +689,14 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
         <iframe src="${esc(url)}" style="width:100%;aspect-ratio:16/9;border:none;border-radius:12px;" allowfullscreen allow="autoplay"></iframe>`);
     }
 
-    // ==================== DETAIL FILMU & SERIÁLU ====================
     function openMovieDetail(mediaKey) {
-      const m = (LIB.movies || []).find(x => x.media_key === mediaKey);
-      if (!m) return;
+      const m = (LIB.movies || []).find(x => x.media_key === mediaKey); if (!m) return;
       CUR_DETAIL = { kind:'movie', key:mediaKey };
       document.querySelectorAll('.vm-view').forEach(v => v.classList.toggle('active', v.id === 'view-detail'));
-      CUR_TAB = 'detail';
-      setBackdrop(m.backdrop_url || m.poster_url);
+      CUR_TAB = 'detail'; setBackdrop(m.backdrop_url || m.poster_url);
 
       const pos = (m.progress && m.progress.position_sec) || 0;
-      const inWl = isInWatchlist(m.media_key);
-      const isWatched = m.progress && m.progress.completed;
+      const inWl = isInWatchlist(m.media_key), isWatched = m.progress && m.progress.completed;
 
       document.getElementById('view-detail').innerHTML = `
         <button class="btn btn-sm vm-focusable" style="margin-bottom:14px;" onclick="openTab('movies')">← Zpět na filmy</button>
@@ -877,23 +728,17 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
 
     let CUR_SEASON_TAB = null;
     function openSeriesDetail(mediaKey, seasonKey) {
-      const s = (LIB.series || []).find(x => x.media_key === mediaKey);
-      if (!s) return;
+      const s = (LIB.series || []).find(x => x.media_key === mediaKey); if (!s) return;
       CUR_DETAIL = { kind:'tv', key:mediaKey };
       document.querySelectorAll('.vm-view').forEach(v => v.classList.toggle('active', v.id === 'view-detail'));
-      CUR_TAB = 'detail';
-      setBackdrop(s.backdrop_url || s.poster_url);
+      CUR_TAB = 'detail'; setBackdrop(s.backdrop_url || s.poster_url);
 
       const sKeys = Object.keys(s.seasons).sort((a,b) => Number(a) - Number(b));
       CUR_SEASON_TAB = seasonKey && s.seasons[seasonKey] ? seasonKey : sKeys[0];
-      const eps = s.seasons[CUR_SEASON_TAB] || [];
-      const allEpIds = eps.map(e => e.file_id);
+      const eps = s.seasons[CUR_SEASON_TAB] || [], allEpIds = eps.map(e => e.file_id);
 
       let nextEp = eps[0];
-      for (const sk of sKeys) {
-        const un = s.seasons[sk].find(e => !(e.progress && e.progress.completed));
-        if (un) { nextEp = un; break; }
-      }
+      for (const sk of sKeys) { const un = s.seasons[sk].find(e => !(e.progress && e.progress.completed)); if (un) { nextEp = un; break; } }
       const inWl = isInWatchlist(s.media_key);
 
       document.getElementById('view-detail').innerHTML = `
@@ -916,41 +761,33 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
             </div>
           </div>
         </div>
-
         ${castHtml(s)}
-
         <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px; margin-bottom:14px;">
           <div style="display:flex; gap:7px; flex-wrap:wrap;">
             ${sKeys.map(sk => `<button class="btn btn-sm vm-focusable ${sk===CUR_SEASON_TAB?'btn-amber':''}" onclick="openSeriesDetail('${esc(s.media_key)}', '${esc(sk)}')">Série ${esc(sk)} (${s.seasons[sk].length})</button>`).join('')}
           </div>
           <button class="btn btn-sm vm-focusable" onclick="toggleWatched(${JSON.stringify(allEpIds)}, true)">Označit sérii S${esc(CUR_SEASON_TAB)} za zhlédnutou</button>
         </div>
-
-        <div>
-          ${eps.map(ep => {
-            const done = ep.progress && ep.progress.completed;
-            const pos = (ep.progress && ep.progress.position_sec) || 0;
-            const dur = (ep.progress && ep.progress.duration_sec) || 0;
-            const pct = dur > 10 ? Math.min(100, Math.round((pos/dur)*100)) : 0;
-            return `<div class="vm-ep-row">
-              <div class="mono" style="font-size:16px; font-weight:800; color:var(--amber); text-align:center;">E${String(ep.episode).padStart(2,'0')}</div>
-              <div style="min-width:0; cursor:pointer;" onclick="startVideoPlayer('${esc(ep.file_id)}', false)">
-                <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-                  <strong style="font-size:14.5px;">${esc(ep.title)}</strong>
-                  ${(ep.badges||[]).map(b => `<span class="pill">${esc(b)}</span>`).join('')}
-                  ${(ep.subtitles||[]).length ? `<span class="pill ok">Titulky</span>` : ''}
-                  ${done ? `<span class="pill ok">✓ Zhlédnuto</span>` : ''}
-                </div>
-                ${pct > 0 && !done ? `<div style="height:3px;width:160px;background:rgba(255,255,255,0.12);border-radius:99px;margin-top:6px;"><div style="height:100%;width:${pct}%;background:var(--amber);"></div></div>` : ''}
+        <div>${eps.map(ep => {
+          const done = ep.progress && ep.progress.completed, pos = (ep.progress && ep.progress.position_sec) || 0, dur = (ep.progress && ep.progress.duration_sec) || 0;
+          const pct = dur > 10 ? Math.min(100, Math.round((pos/dur)*100)) : 0;
+          return `<div class="vm-ep-row">
+            <div class="mono" style="font-size:16px; font-weight:800; color:var(--amber); text-align:center;">E${String(ep.episode).padStart(2,'0')}</div>
+            <div style="min-width:0; cursor:pointer;" onclick="startVideoPlayer('${esc(ep.file_id)}', false)">
+              <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+                <strong style="font-size:14.5px;">${esc(ep.title)}</strong>
+                ${(ep.badges||[]).map(b => `<span class="pill">${esc(b)}</span>`).join('')}
+                ${(ep.subtitles||[]).length ? `<span class="pill ok">Titulky</span>` : ''}
+                ${done ? `<span class="pill ok">✓ Zhlédnuto</span>` : ''}
               </div>
-              <div style="display:flex; gap:6px; flex-wrap:wrap;">
-                <button class="btn btn-sm btn-amber vm-focusable" onclick="startVideoPlayer('${esc(ep.file_id)}', false)">▶ Přehrát</button>
-                <button class="btn btn-sm vm-focusable" onclick="toggleWatched(['${esc(ep.file_id)}'], ${!done})">${done ? 'Nezhlédnuto' : '✓'}</button>
-              </div>
-            </div>`;
-          }).join('')}
-        </div>
-      `;
+              ${pct > 0 && !done ? `<div style="height:3px;width:160px;background:rgba(255,255,255,0.12);border-radius:99px;margin-top:6px;"><div style="height:100%;width:${pct}%;background:var(--amber);"></div></div>` : ''}
+            </div>
+            <div style="display:flex; gap:6px; flex-wrap:wrap;">
+              <button class="btn btn-sm btn-amber vm-focusable" onclick="startVideoPlayer('${esc(ep.file_id)}', false)">▶ Přehrát</button>
+              <button class="btn btn-sm vm-focusable" onclick="toggleWatched(['${esc(ep.file_id)}'], ${!done})">${done ? 'Nezhlédnuto' : '✓'}</button>
+            </div>
+          </div>`;
+        }).join('')}</div>`;
     }
 
     async function toggleWatched(fileIds, watched) {
@@ -963,39 +800,26 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       toast(watched ? 'Označeno jako zhlédnuto' : 'Zhlédnutí zrušeno');
     }
 
-    // ==================== VLASTNÍ KINO VIDEO PŘEHRÁVAČ ====================
+    // ==================== KINO VIDEO PŘEHRÁVAČ ====================
     const VP = document.getElementById('vm-video');
     let VP_CUR_ITEM = null, VP_EP_QUEUE = [], VP_EP_IDX = -1, VP_SUB_OFFSET = 0.0, VP_CUR_SUB_ID = '';
-    let VP_SAVE_TICK = 0, VP_OSD_TIMER = null, VP_UPNEXT_TIMER = null, VP_UPNEXT_CANCELLED = false;
-    let VP_SLEEP_TIMER = null;
+    let VP_SAVE_TICK = 0, VP_OSD_TIMER = null, VP_UPNEXT_TIMER = null, VP_UPNEXT_CANCELLED = false, VP_SLEEP_TIMER = null;
 
     function findVideoEntry(fileId) {
-      for (const m of (LIB.movies || [])) {
-        if (m.file_id === fileId) return { item: m, title: m.title, sub: String(m.year || 'Film'), queue: [], idx: -1 };
-      }
+      for (const m of (LIB.movies || [])) if (m.file_id === fileId) return { item: m, title: m.title, sub: String(m.year || 'Film'), queue: [], idx: -1 };
       for (const s of (LIB.series || [])) {
-        const flat = [];
-        Object.keys(s.seasons).sort((a,b) => Number(a)-Number(b)).forEach(sk => flat.push(...s.seasons[sk]));
+        const flat = []; Object.keys(s.seasons).sort((a,b) => Number(a)-Number(b)).forEach(sk => flat.push(...s.seasons[sk]));
         const idx = flat.findIndex(e => e.file_id === fileId);
-        if (idx >= 0) {
-          const ep = flat[idx];
-          return { item: ep, title: `${s.title} • S${String(ep.season).padStart(2,'0')}E${String(ep.episode).padStart(2,'0')}`, sub: ep.title, queue: flat, idx };
-        }
+        if (idx >= 0) { const ep = flat[idx]; return { item: ep, title: `${s.title} • S${String(ep.season).padStart(2,'0')}E${String(ep.episode).padStart(2,'0')}`, sub: ep.title, queue: flat, idx }; }
       }
       return null;
     }
 
     function startVideoPlayer(fileId, fromStart) {
-      const found = findVideoEntry(fileId);
-      if (!found) return;
+      const found = findVideoEntry(fileId); if (!found) return;
       if (!AUDIO_EL.paused) AUDIO_EL.pause();
-
-      VP_CUR_ITEM = found.item;
-      VP_EP_QUEUE = found.queue;
-      VP_EP_IDX = found.idx;
-      VP_SUB_OFFSET = 0.0;
-      VP_UPNEXT_CANCELLED = false;
-      clearInterval(VP_UPNEXT_TIMER);
+      VP_CUR_ITEM = found.item; VP_EP_QUEUE = found.queue; VP_EP_IDX = found.idx;
+      VP_SUB_OFFSET = 0.0; VP_UPNEXT_CANCELLED = false; clearInterval(VP_UPNEXT_TIMER);
       document.getElementById('vm-upnext').style.display = 'none';
       document.getElementById('vm-skip-intro').style.display = 'none';
       document.getElementById('vp-sub-off').textContent = '0.0s';
@@ -1008,59 +832,34 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       const subs = found.item.subtitles || [];
       const subSel = document.getElementById('vp-sub-sel');
       subSel.innerHTML = '<option value="">Titulky: Vypnuto</option>' + subs.map(s => `<option value="${esc(s.id)}">${esc(s.label)} (${esc(s.name)})</option>`).join('');
-
-      VP.innerHTML = '';
-      VP.src = found.item.stream_url;
-      if (subs.length) { subSel.value = subs[0].id; vpSelectSub(subs[0].id); }
-      else VP_CUR_SUB_ID = '';
+      VP.innerHTML = ''; VP.src = found.item.stream_url;
+      if (subs.length) { subSel.value = subs[0].id; vpSelectSub(subs[0].id); } else VP_CUR_SUB_ID = '';
 
       VP.onloadedmetadata = () => {
         const pos = (!fromStart && found.item.progress && found.item.progress.position_sec) || 0;
-        if (pos > 5 && pos < (VP.duration - 12)) {
-          VP.currentTime = pos;
-          toast('Pokračuji od ' + fmtSec(pos));
-        }
+        if (pos > 5 && pos < (VP.duration - 12)) { VP.currentTime = pos; toast('Pokračuji od ' + fmtSec(pos)); }
         VP.play().catch(() => {});
       };
-
-      document.getElementById('vm-player').classList.add('open');
-      osdWake();
+      document.getElementById('vm-player').classList.add('open'); osdWake();
     }
 
     function vpSelectSub(subId) {
-      VP_CUR_SUB_ID = subId;
-      Array.from(VP.querySelectorAll('track')).forEach(t => t.remove());
-      if (!subId) return;
-      const tr = document.createElement('track');
-      tr.kind = 'subtitles'; tr.label = 'Titulky'; tr.srclang = 'cs';
-      tr.src = `/api/media/subtitles/${encodeURIComponent(subId)}.vtt?offset=${VP_SUB_OFFSET.toFixed(1)}`;
-      tr.default = true;
-      VP.appendChild(tr);
-      if (VP.textTracks && VP.textTracks[0]) VP.textTracks[0].mode = 'showing';
+      VP_CUR_SUB_ID = subId; Array.from(VP.querySelectorAll('track')).forEach(t => t.remove()); if (!subId) return;
+      const tr = document.createElement('track'); tr.kind = 'subtitles'; tr.label = 'Titulky'; tr.srclang = 'cs';
+      tr.src = `/api/media/subtitles/${encodeURIComponent(subId)}.vtt?offset=${VP_SUB_OFFSET.toFixed(1)}`; tr.default = true;
+      VP.appendChild(tr); if (VP.textTracks && VP.textTracks[0]) VP.textTracks[0].mode = 'showing';
     }
     function vpShiftSub(delta) {
       VP_SUB_OFFSET = Math.round((VP_SUB_OFFSET + delta) * 10) / 10;
       document.getElementById('vp-sub-off').textContent = (VP_SUB_OFFSET > 0 ? '+' : '') + VP_SUB_OFFSET.toFixed(1) + 's';
       if (VP_CUR_SUB_ID) vpSelectSub(VP_CUR_SUB_ID);
     }
-    function vpSubSize(px) {
-      document.getElementById('vm-cue-style').textContent = `video::cue { background:rgba(5,7,12,0.8); color:#F8FAFC; font-family:Inter,sans-serif; font-size:${px}px; line-height:1.4; text-shadow:0 2px 6px rgba(0,0,0,0.95); }`;
-    }
+    function vpSubSize(px) { document.getElementById('vm-cue-style').textContent = `video::cue { background:rgba(5,7,12,0.8); color:#F8FAFC; font-family:Inter,sans-serif; font-size:${px}px; line-height:1.4; text-shadow:0 2px 6px rgba(0,0,0,0.95); }`; }
     function vpSetSleep(mins) {
-      clearTimeout(VP_SLEEP_TIMER);
-      const m = Number(mins || 0);
-      if (m > 0) {
-        VP_SLEEP_TIMER = setTimeout(() => { vpClose(); toast('Časovač spánku vypnul přehrávání'); }, m * 60000);
-        toast(`Přehrávání se vypne za ${m} min`);
-      }
+      clearTimeout(VP_SLEEP_TIMER); const m = Number(mins || 0);
+      if (m > 0) { VP_SLEEP_TIMER = setTimeout(() => { vpClose(); toast('Časovač spánku vypnul přehrávání'); }, m * 60000); toast(`Přehrávání se vypne za ${m} min`); }
     }
-    function vpSkipIntro() {
-      if (VP_CUR_ITEM && VP_CUR_ITEM.intro_end > 0) {
-        VP.currentTime = VP_CUR_ITEM.intro_end;
-        document.getElementById('vm-skip-intro').style.display = 'none';
-      }
-    }
-
+    function vpSkipIntro() { if (VP_CUR_ITEM && VP_CUR_ITEM.intro_end > 0) { VP.currentTime = VP_CUR_ITEM.intro_end; document.getElementById('vm-skip-intro').style.display = 'none'; } }
     function vpToggle() { if (VP.paused) VP.play().catch(()=>{}); else VP.pause(); }
     function vpSkip(sec) { VP.currentTime = Math.max(0, Math.min(VP.duration||0, VP.currentTime + sec)); osdWake(); }
     function vpSeek(val) { if (VP.duration) VP.currentTime = (Number(val)/1000) * VP.duration; }
@@ -1068,37 +867,22 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     function vpToggleMute() { VP.muted = !VP.muted; document.getElementById('vp-mute-btn').textContent = VP.muted ? 'Ztlumeno' : 'Zvuk'; }
     function vpSetSpeed(r) { VP.playbackRate = Number(r); }
     function vpPip() { if (document.pictureInPictureEnabled) { if (document.pictureInPictureElement) document.exitPictureInPicture(); else VP.requestPictureInPicture().catch(()=>{}); } }
-    function vpFullscreen() {
-      const p = document.getElementById('vm-player');
-      if (!document.fullscreenElement) p.requestFullscreen().catch(()=>{});
-      else document.exitFullscreen();
-    }
+    function vpFullscreen() { const p = document.getElementById('vm-player'); if (!document.fullscreenElement) p.requestFullscreen().catch(()=>{}); else document.exitFullscreen(); }
 
     function vpSaveProgress(force) {
       if (!VP_CUR_ITEM || !VP.duration) return;
-      const now = Date.now();
-      if (!force && now - VP_SAVE_TICK < 7000) return;
-      VP_SAVE_TICK = now;
-      fetch('/api/media/progress', {
-        method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({ file_id: VP_CUR_ITEM.file_id, position: VP.currentTime, duration: VP.duration })
-      }).catch(()=>{});
+      const now = Date.now(); if (!force && now - VP_SAVE_TICK < 7000) return; VP_SAVE_TICK = now;
+      fetch('/api/media/progress', { method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({ file_id: VP_CUR_ITEM.file_id, position: VP.currentTime, duration: VP.duration }) }).catch(()=>{});
     }
-
     function vpClose() {
-      vpSaveProgress(true);
-      VP.pause(); VP.src = '';
+      vpSaveProgress(true); VP.pause(); VP.src = '';
       clearInterval(VP_UPNEXT_TIMER); clearTimeout(VP_SLEEP_TIMER);
-      document.getElementById('vm-upnext').style.display = 'none';
-      document.getElementById('vm-skip-intro').style.display = 'none';
+      document.getElementById('vm-upnext').style.display = 'none'; document.getElementById('vm-skip-intro').style.display = 'none';
       document.getElementById('vm-player').classList.remove('open');
       if (document.fullscreenElement) document.exitFullscreen().catch(()=>{});
       loadAll();
     }
-
-    function vpPlayNextEp() {
-      if (VP_EP_IDX >= 0 && VP_EP_IDX + 1 < VP_EP_QUEUE.length) startVideoPlayer(VP_EP_QUEUE[VP_EP_IDX + 1].file_id, true);
-    }
+    function vpPlayNextEp() { if (VP_EP_IDX >= 0 && VP_EP_IDX + 1 < VP_EP_QUEUE.length) startVideoPlayer(VP_EP_QUEUE[VP_EP_IDX + 1].file_id, true); }
     function vpCancelNext() { VP_UPNEXT_CANCELLED = true; clearInterval(VP_UPNEXT_TIMER); document.getElementById('vm-upnext').style.display = 'none'; }
 
     VP.addEventListener('play', () => { document.getElementById('vp-big-btn').textContent = '❚❚'; document.getElementById('vp-play-sm').textContent = 'Pauza'; osdWake(); });
@@ -1109,46 +893,30 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       if (VP.duration) document.getElementById('vp-seek').value = Math.round((VP.currentTime / VP.duration) * 1000);
       vpSaveProgress(false);
 
-      // Skip Intro tlačítko
       const skBtn = document.getElementById('vm-skip-intro');
-      if (VP_CUR_ITEM && VP_CUR_ITEM.intro_end > VP_CUR_ITEM.intro_start && VP.currentTime >= VP_CUR_ITEM.intro_start && VP.currentTime < VP_CUR_ITEM.intro_end) {
-        skBtn.style.display = 'block';
-      } else {
-        skBtn.style.display = 'none';
-      }
+      if (VP_CUR_ITEM && VP_CUR_ITEM.intro_end > VP_CUR_ITEM.intro_start && VP.currentTime >= VP_CUR_ITEM.intro_start && VP.currentTime < VP_CUR_ITEM.intro_end) skBtn.style.display = 'block';
+      else skBtn.style.display = 'none';
 
-      // Auto-Play další díl
       if (VP.duration > 30 && !VP_UPNEXT_CANCELLED && VP_EP_IDX >= 0 && VP_EP_IDX + 1 < VP_EP_QUEUE.length) {
-        const rem = VP.duration - VP.currentTime;
-        const box = document.getElementById('vm-upnext');
+        const rem = VP.duration - VP.currentTime, box = document.getElementById('vm-upnext');
         if (rem <= 10 && rem > 0 && box.style.display !== 'block') {
           const nxt = VP_EP_QUEUE[VP_EP_IDX + 1];
           document.getElementById('upn-title').textContent = `S${String(nxt.season).padStart(2,'0')}E${String(nxt.episode).padStart(2,'0')} • ${nxt.title}`;
-          let sec = Math.max(2, Math.round(rem));
-          document.getElementById('upn-sec').textContent = sec;
-          box.style.display = 'block';
+          let sec = Math.max(2, Math.round(rem)); document.getElementById('upn-sec').textContent = sec; box.style.display = 'block';
           clearInterval(VP_UPNEXT_TIMER);
-          VP_UPNEXT_TIMER = setInterval(() => {
-            sec--;
-            document.getElementById('upn-sec').textContent = Math.max(0, sec);
-            if (sec <= 0) { clearInterval(VP_UPNEXT_TIMER); vpPlayNextEp(); }
-          }, 1000);
+          VP_UPNEXT_TIMER = setInterval(() => { sec--; document.getElementById('upn-sec').textContent = Math.max(0, sec); if (sec <= 0) { clearInterval(VP_UPNEXT_TIMER); vpPlayNextEp(); } }, 1000);
         }
       }
     });
-    VP.addEventListener('ended', () => {
-      vpSaveProgress(true);
-      if (!VP_UPNEXT_CANCELLED && VP_EP_IDX >= 0 && VP_EP_IDX + 1 < VP_EP_QUEUE.length) vpPlayNextEp();
-    });
+    VP.addEventListener('ended', () => { vpSaveProgress(true); if (!VP_UPNEXT_CANCELLED && VP_EP_IDX >= 0 && VP_EP_IDX + 1 < VP_EP_QUEUE.length) vpPlayNextEp(); });
 
     function osdWake() {
       const osd = document.getElementById('vm-osd'), wrap = document.getElementById('vm-player');
-      osd.classList.remove('hidden'); wrap.classList.remove('hide-cursor');
-      clearTimeout(VP_OSD_TIMER);
+      osd.classList.remove('hidden'); wrap.classList.remove('hide-cursor'); clearTimeout(VP_OSD_TIMER);
       if (!VP.paused) VP_OSD_TIMER = setTimeout(() => { osd.classList.add('hidden'); wrap.classList.add('hide-cursor'); }, 2800);
     }
 
-    // ==================== HI-FI HUDBA & 10-BAND EKVALIZÉR ====================
+    // ==================== HI-FI HUDBA & 10-BAND EQ ====================
     let MUSIC_SUB = 'albums';
     const AUDIO_EL = new Audio(); AUDIO_EL.crossOrigin = 'anonymous';
     let AP_QUEUE = [], AP_IDX = 0, AP_SHUF = false, AP_REP = false;
@@ -1162,29 +930,19 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
         EQ_CTX = new (window.AudioContext || window.webkitAudioContext)();
         let prev = EQ_CTX.createMediaElementSource(AUDIO_EL);
         EQ_FILTERS = EQ_BANDS.map((freq, idx) => {
-          const f = EQ_CTX.createBiquadFilter();
-          f.type = idx===0?'lowshelf':(idx===EQ_BANDS.length-1?'highshelf':'peaking');
-          f.frequency.value = freq; f.Q.value = 1.4; f.gain.value = EQ_GAINS[idx];
-          prev.connect(f); prev = f; return f;
+          const f = EQ_CTX.createBiquadFilter(); f.type = idx===0?'lowshelf':(idx===EQ_BANDS.length-1?'highshelf':'peaking');
+          f.frequency.value = freq; f.Q.value = 1.4; f.gain.value = EQ_GAINS[idx]; prev.connect(f); prev = f; return f;
         });
-        EQ_ANALYSER = EQ_CTX.createAnalyser(); EQ_ANALYSER.fftSize = 128;
-        prev.connect(EQ_ANALYSER); EQ_ANALYSER.connect(EQ_CTX.destination);
-        drawVizLoop();
+        EQ_ANALYSER = EQ_CTX.createAnalyser(); EQ_ANALYSER.fftSize = 128; prev.connect(EQ_ANALYSER); EQ_ANALYSER.connect(EQ_CTX.destination); drawVizLoop();
       } catch (e) {}
     }
     function drawVizLoop() {
       const cv = document.getElementById('np-viz'); if (!cv || !EQ_ANALYSER) return;
       const ctx = cv.getContext('2d'), data = new Uint8Array(EQ_ANALYSER.frequencyBinCount);
       function frame() {
-        requestAnimationFrame(frame);
-        EQ_ANALYSER.getByteFrequencyData(data);
-        ctx.clearRect(0,0,cv.width,cv.height);
+        requestAnimationFrame(frame); EQ_ANALYSER.getByteFrequencyData(data); ctx.clearRect(0,0,cv.width,cv.height);
         const bw = cv.width / data.length;
-        for (let i=0;i<data.length;i++) {
-          const h = (data[i]/255)*cv.height;
-          ctx.fillStyle = i%2===0?'#38BDF8':'#E5A00D';
-          ctx.fillRect(i*bw, cv.height-h, bw-2, h);
-        }
+        for (let i=0;i<data.length;i++) { const h = (data[i]/255)*cv.height; ctx.fillStyle = i%2===0?'#38BDF8':'#E5A00D'; ctx.fillRect(i*bw, cv.height-h, bw-2, h); }
       }
       frame();
     }
@@ -1225,8 +983,7 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       const a = (LIB.albums || []).find(x => x.media_key === albumKey); if (!a) return;
       CUR_DETAIL = { kind:'album', key:albumKey };
       document.querySelectorAll('.vm-view').forEach(v => v.classList.toggle('active', v.id === 'view-detail'));
-      CUR_TAB = 'detail'; setBackdrop(a.cover_url);
-      window._ALB_TRACKS = a.tracks;
+      CUR_TAB = 'detail'; setBackdrop(a.cover_url); window._ALB_TRACKS = a.tracks;
       document.getElementById('view-detail').innerHTML = `
         <button class="btn btn-sm vm-focusable" style="margin-bottom:14px;" onclick="openTab('music')">← Zpět na hudbu</button>
         <div class="vm-detail-head" style="grid-template-columns:210px 1fr;">
@@ -1250,8 +1007,7 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
 
     async function apPlayAt(idx) {
       const tr = AP_QUEUE[idx]; if (!tr) return;
-      AP_IDX = idx; initAudioGraph();
-      if (EQ_CTX && EQ_CTX.state === 'suspended') EQ_CTX.resume();
+      AP_IDX = idx; initAudioGraph(); if (EQ_CTX && EQ_CTX.state === 'suspended') EQ_CTX.resume();
       AUDIO_EL.src = tr.stream_url; AUDIO_EL.play().catch(()=>{});
       document.getElementById('vm-music-bar').classList.add('show');
       document.getElementById('mb-title').textContent = tr.title;
@@ -1264,8 +1020,7 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       if (tr.cover_url) { cImg.src=tr.cover_url; cImg.style.display='block'; cFb.style.display='none'; nImg.src=tr.cover_url; nImg.style.display='block'; nFb.style.display='none'; }
       else { cImg.style.display='none'; cFb.style.display='grid'; nImg.style.display='none'; nFb.style.display='grid'; }
 
-      LRC_LINES = [];
-      const lyrBox = document.getElementById('np-lyrics');
+      LRC_LINES = []; const lyrBox = document.getElementById('np-lyrics');
       if (tr.lrc_url) {
         try {
           const ld = await (await fetch(tr.lrc_url)).json(); LRC_LINES = ld.lines || [];
@@ -1284,8 +1039,7 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       document.getElementById('mb-dur').textContent = fmtSec(AUDIO_EL.duration);
       if (AUDIO_EL.duration) document.getElementById('mb-seek').value = Math.round((AUDIO_EL.currentTime/AUDIO_EL.duration)*1000);
       if (LRC_LINES.length) {
-        let act = -1;
-        for (let i=0; i<LRC_LINES.length; i++) if (AUDIO_EL.currentTime >= LRC_LINES[i].time) act = i;
+        let act = -1; for (let i=0; i<LRC_LINES.length; i++) if (AUDIO_EL.currentTime >= LRC_LINES[i].time) act = i;
         LRC_LINES.forEach((_, i) => { const r=document.getElementById('lrc-'+i); if(r){ r.style.color=i===act?'var(--amber)':'var(--muted)'; r.style.fontWeight=i===act?'800':'400'; } });
       }
     });
@@ -1293,37 +1047,27 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
     function openNowPlaying() { renderEqSliders(); document.getElementById('vm-np').classList.add('open'); }
     function closeNowPlaying() { document.getElementById('vm-np').classList.remove('open'); }
 
-    // ==================== TV DÁLKOVÝ OVLADAČ: PROSTOROVÝ D-PAD + GAMEPAD ====================
+    // ==================== TV DÁLKOVÝ OVLADAČ & GAMEPAD ====================
     function moveSpatialFocus(dir) {
       const cands = Array.from(document.querySelectorAll('.vm-focusable, .btn, .vm-nav-btn')).filter(el => {
-        const r = el.getBoundingClientRect();
-        return r.width > 0 && r.height > 0 && el.offsetParent !== null;
+        const r = el.getBoundingClientRect(); return r.width > 0 && r.height > 0 && el.offsetParent !== null;
       });
       if (!cands.length) return;
       const cur = document.activeElement;
       if (!cur || !cands.includes(cur)) { cands[0].focus(); cands[0].scrollIntoView({ block:'nearest', inline:'nearest', behavior:'smooth' }); return; }
-      const cr = cur.getBoundingClientRect();
-      const cx = cr.left + cr.width / 2, cy = cr.top + cr.height / 2;
-
+      const cr = cur.getBoundingClientRect(), cx = cr.left + cr.width/2, cy = cr.top + cr.height/2;
       let best = null, bestScore = Infinity;
       for (const el of cands) {
         if (el === cur) continue;
-        const r = el.getBoundingClientRect();
-        const ex = r.left + r.width / 2, ey = r.top + r.height / 2;
-        const dx = ex - cx, dy = ey - cy;
+        const r = el.getBoundingClientRect(), ex = r.left + r.width/2, ey = r.top + r.height/2, dx = ex - cx, dy = ey - cy;
         if (dir === 'right' && dx <= 12) continue;
         if (dir === 'left' && dx >= -12) continue;
         if (dir === 'down' && dy <= 12) continue;
         if (dir === 'up' && dy >= -12) continue;
-        const primary = (dir === 'left' || dir === 'right') ? Math.abs(dx) : Math.abs(dy);
-        const cross = (dir === 'left' || dir === 'right') ? Math.abs(dy) : Math.abs(dx);
-        const score = primary + cross * 2.4;
+        const score = ((dir==='left'||dir==='right') ? Math.abs(dx) : Math.abs(dy)) + ((dir==='left'||dir==='right') ? Math.abs(dy) : Math.abs(dx)) * 2.4;
         if (score < bestScore) { bestScore = score; best = el; }
       }
-      if (best) {
-        best.focus();
-        best.scrollIntoView({ block:'nearest', inline:'nearest', behavior:'smooth' });
-      }
+      if (best) { best.focus(); best.scrollIntoView({ block:'nearest', inline:'nearest', behavior:'smooth' }); }
     }
 
     function handleBackAction() {
@@ -1335,11 +1079,8 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
 
     document.addEventListener('keydown', (e) => {
       if (document.activeElement && document.activeElement.tagName === 'INPUT' && document.activeElement.type !== 'range') {
-        if (e.key === 'Escape') document.activeElement.blur();
-        return;
+        if (e.key === 'Escape') document.activeElement.blur(); return;
       }
-
-      // Hardwarová tlačítka TV ovladačů
       if (e.key === 'MediaPlayPause') { e.preventDefault(); if (document.getElementById('vm-player').classList.contains('open')) vpToggle(); else apToggle(); return; }
       if (e.key === 'MediaTrackNext') { e.preventDefault(); if (document.getElementById('vm-player').classList.contains('open')) vpPlayNextEp(); else apNext(); return; }
       if (e.key === 'MediaTrackPrevious') { e.preventDefault(); apPrev(); return; }
@@ -1356,7 +1097,6 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
         else if (e.key === 'Escape' || e.key === 'Backspace') { e.preventDefault(); vpClose(); }
         return;
       }
-
       if (e.key === 'ArrowRight') { e.preventDefault(); moveSpatialFocus('right'); }
       else if (e.key === 'ArrowLeft') { e.preventDefault(); moveSpatialFocus('left'); }
       else if (e.key === 'ArrowDown') { e.preventDefault(); moveSpatialFocus('down'); }
@@ -1366,11 +1106,9 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       else if (e.key.toLowerCase() === 't') { toggleTvMode(); }
     });
 
-    // Gamepad API pro TV ovladače / herní ovladače
     let GP_LAST = 0;
     setInterval(() => {
-      const gps = navigator.getGamepads ? navigator.getGamepads() : [];
-      const gp = gps && gps[0];
+      const gps = navigator.getGamepads ? navigator.getGamepads() : [], gp = gps && gps[0];
       if (!gp || Date.now() - GP_LAST < 210) return;
       const b = gp.buttons;
       if (b[12]?.pressed) { GP_LAST = Date.now(); moveSpatialFocus('up'); }
@@ -1381,24 +1119,18 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
       else if (b[1]?.pressed) { GP_LAST = Date.now(); handleBackAction(); }
     }, 90);
 
-    // Hlídač denního limitu & večerky (každých 60 s při sledování)
     setInterval(async () => {
       if (!VP.paused && document.getElementById('vm-player').classList.contains('open')) {
         try {
           const d = await (await fetch('/api/family/usage/ping', { method:'POST' })).json();
-          if ((d.limit_reached || d.bedtime_locked) && HOME.active_profile && !HOME.active_profile.can_manage_family) {
-            vpClose();
-            loadAll();
-          }
+          if ((d.limit_reached || d.bedtime_locked) && HOME.active_profile && !HOME.active_profile.can_manage_family) { vpClose(); loadAll(); }
         } catch (e) {}
       }
     }, 60000);
 
     function playFileById(fid) { startVideoPlayer(fid, false); }
-
     applyTvMode();
     loadAll();
   </script>
 </body>
 </html>
-"""
