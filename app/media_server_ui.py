@@ -611,3 +611,4 @@ MEDIA_SERVER_HTML = r"""<!DOCTYPE html>
   </script>
 </body>
 </html>
+"""
