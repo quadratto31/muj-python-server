@@ -1,13 +1,15 @@
 import os
 import re
+import time
 import json
 import uuid
 import sqlite3
 import urllib.parse
 import urllib.request
+import urllib.error
 from typing import Dict, Any, List, Optional, Tuple
 from fastapi import APIRouter, Request, HTTPException, UploadFile, File, Form
-from fastapi.responses import HTMLResponse, Response, RedirectResponse
+from fastapi.responses import HTMLResponse, Response, RedirectResponse, StreamingResponse
 
 
 # ==============================================================================
@@ -17,6 +19,10 @@ VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v")
 AUDIO_EXTS = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".opus")
 SUB_EXTS = (".srt", ".vtt")
 IMG_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+
+STREAM_FIRST_BURST = 2 * 1024 * 1024  # 2 MB na otevřený Range (okamžitý start & moov seek)
+STREAM_IO_CHUNK = 65536
+_HF_CDN_CACHE: Dict[str, Dict[str, Any]] = {}
 
 NOISE_TOKENS = {
     "2160p", "1080p", "720p", "480p", "4k", "uhd", "hd", "fhd", "hdr", "hdr10",
@@ -197,7 +203,168 @@ def parse_audio_metadata(filename: str, folder_path: str) -> Dict[str, Any]:
 
 
 # ==============================================================================
-# 2. TITULKY (.SRT -> .VTT + KÓDOVÁNÍ CZ + ČASOVÝ POSUN)
+# 2. ZERO-RAM HTTP 206 RANGE STREAMER (LOKÁLNÍ DISK + PŘÍMÉ HF CDN STREAMOVÁNÍ)
+# ==============================================================================
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_NO_REDIR_OPENER = urllib.request.build_opener(_NoRedirect)
+
+
+def _parse_range(range_header: Optional[str], total: Optional[int]) -> Tuple[bool, int, Optional[int]]:
+    if not range_header or not range_header.startswith("bytes="):
+        return False, 0, (total - 1 if total is not None else None)
+    spec = range_header.replace("bytes=", "", 1).split(",")[0].strip()
+    s_str, e_str = spec.split("-", 1)
+    if not s_str and e_str and total is not None:
+        # suffix range bytes=-500
+        suf = int(e_str)
+        start = max(0, total - suf)
+        return True, start, total - 1
+    start = int(s_str) if s_str else 0
+    if e_str:
+        end = int(e_str)
+        if total is not None:
+            end = min(end, total - 1)
+    else:
+        # Otevřený range (např. bytes=0-): pošli ihned max 2 MB dávku pro bleskový start MP4/MKV
+        if total is not None:
+            end = min(total - 1, start + STREAM_FIRST_BURST - 1)
+        else:
+            end = start + STREAM_FIRST_BURST - 1
+    return True, max(0, start), end
+
+
+def _stream_local_file(path: str, mime: str, range_header: Optional[str]) -> StreamingResponse:
+    total = os.path.getsize(path)
+    if total == 0:
+        return Response(content=b"", status_code=200, media_type=mime)
+
+    is_range, start, end = _parse_range(range_header, total)
+    if start >= total:
+        raise HTTPException(status_code=416, detail="Range Not Satisfiable")
+    end = total - 1 if end is None else max(start, min(end, total - 1))
+    length = end - start + 1
+
+    def _iter():
+        with open(path, "rb") as fp:
+            fp.seek(start)
+            rem = length
+            while rem > 0:
+                chunk = fp.read(min(STREAM_IO_CHUNK, rem))
+                if not chunk:
+                    break
+                rem -= len(chunk)
+                yield chunk
+
+    headers = {
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(length),
+        "Cache-Control": "private, max-age=3600",
+    }
+    if is_range:
+        headers["Content-Range"] = f"bytes {start}-{end}/{total}"
+        return StreamingResponse(_iter(), status_code=206, media_type=mime, headers=headers)
+    return StreamingResponse(_iter(), status_code=200, media_type=mime, headers=headers)
+
+
+def _resolve_hf_cdn(repo: str, hf_path: str, repo_type: str, token: str) -> Optional[Dict[str, Any]]:
+    cache_key = f"{repo_type}:{repo}:{hf_path}"
+    cached = _HF_CDN_CACHE.get(cache_key)
+    if cached and cached["expires"] > time.time():
+        return cached
+
+    prefix = "datasets/" if repo_type == "dataset" else ("spaces/" if repo_type == "space" else "")
+    url = f"https://huggingface.co/{prefix}{repo}/resolve/main/{urllib.parse.quote(hf_path, safe='/')}"
+    req_headers = {"User-Agent": "VaultMedia/2.0", "Range": "bytes=0-0"}
+    if token:
+        req_headers["Authorization"] = f"Bearer {token}"
+
+    req = urllib.request.Request(url, headers=req_headers, method="GET")
+    try:
+        with _NO_REDIR_OPENER.open(req, timeout=8) as resp:
+            cr = resp.headers.get("Content-Range", "")
+            total = int(cr.split("/")[-1]) if "/" in cr else None
+            entry = {"url": url, "send_auth": True, "total": total, "expires": time.time() + 240}
+            _HF_CDN_CACHE[cache_key] = entry
+            return entry
+    except urllib.error.HTTPError as herr:
+        if herr.code in (301, 302, 303, 307, 308):
+            loc = herr.headers.get("Location")
+            if loc:
+                cdn_url = urllib.parse.urljoin(url, loc)
+                same_host = urllib.parse.urlparse(cdn_url).netloc == urllib.parse.urlparse(url).netloc
+                entry = {"url": cdn_url, "send_auth": same_host, "total": None, "expires": time.time() + 240}
+                _HF_CDN_CACHE[cache_key] = entry
+                return entry
+    except Exception:
+        pass
+    return None
+
+
+def _stream_hf_direct(item: Dict[str, Any], mime: str, range_header: Optional[str], repo_type: str, token: str) -> Optional[StreamingResponse]:
+    for repo_try, path_try in ((item.get("hf_repo"), item.get("hf_path")), (item.get("mirror_repo"), item.get("mirror_path"))):
+        if not (repo_try and path_try):
+            continue
+        cache_key = f"{repo_type}:{repo_try}:{path_try}"
+        for attempt in range(2):
+            info = _resolve_hf_cdn(repo_try, path_try, repo_type, token)
+            if not info:
+                break
+            total_hint = info.get("total") or (int(item.get("size_bytes") or 0) or None)
+            is_range, start, end = _parse_range(range_header, total_hint)
+            if not is_range and total_hint and total_hint > STREAM_FIRST_BURST:
+                pass
+            req_headers = {"User-Agent": "VaultMedia/2.0"}
+            if info["send_auth"] and token:
+                req_headers["Authorization"] = f"Bearer {token}"
+            if is_range and end is not None:
+                req_headers["Range"] = f"bytes={start}-{end}"
+
+            try:
+                req = urllib.request.Request(info["url"], headers=req_headers, method="GET")
+                resp = urllib.request.urlopen(req, timeout=15)
+                status = getattr(resp, "status", 200)
+                resp_headers = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600"}
+                if resp.headers.get("Content-Range"):
+                    resp_headers["Content-Range"] = resp.headers["Content-Range"]
+                    if "/" in resp_headers["Content-Range"]:
+                        try:
+                            info["total"] = int(resp_headers["Content-Range"].split("/")[-1])
+                        except Exception:
+                            pass
+                if resp.headers.get("Content-Length"):
+                    resp_headers["Content-Length"] = resp.headers["Content-Length"]
+
+                def _iter_remote(r=resp):
+                    try:
+                        while True:
+                            chunk = r.read(STREAM_IO_CHUNK)
+                            if not chunk:
+                                break
+                            yield chunk
+                    finally:
+                        try:
+                            r.close()
+                        except Exception:
+                            pass
+
+                return StreamingResponse(_iter_remote(), status_code=status, media_type=mime, headers=resp_headers)
+            except urllib.error.HTTPError as herr:
+                if herr.code in (401, 403) and attempt == 0:
+                    _HF_CDN_CACHE.pop(cache_key, None)
+                    continue
+                break
+            except Exception:
+                _HF_CDN_CACHE.pop(cache_key, None)
+                break
+    return None
+
+
+# ==============================================================================
+# 3. TITULKY (.SRT -> .VTT + KÓDOVÁNÍ CZ + ČASOVÝ POSUN)
 # ==============================================================================
 def _decode_subtitle_bytes(raw: bytes) -> str:
     for enc in ("utf-8-sig", "utf-8", "cp1250", "iso-8859-2", "latin-1"):
@@ -252,7 +419,7 @@ def detect_sub_lang(sub_name: str, video_stem: str) -> Tuple[str, str]:
 
 
 # ==============================================================================
-# 3. TMDB ROZŠÍŘENÉ METADATA (HERCI, REŽISÉR, TRAILERY, ŽÁNRY)
+# 4. TMDB ROZŠÍŘENÉ METADATA
 # ==============================================================================
 def _tmdb_get(path: str, api_key: str, params: Optional[Dict[str, str]] = None) -> Optional[Dict[str, Any]]:
     if not api_key:
@@ -282,11 +449,7 @@ def _tmdb_enrich_item(tmdb_id: int, kind: str, api_key: str) -> Dict[str, Any]:
     if not director and det.get("created_by"):
         director = det["created_by"][0].get("name", "")
     cast = [
-        {
-            "name": a.get("name", ""),
-            "role": a.get("character", ""),
-            "photo": f"https://image.tmdb.org/t/p/w185{a['profile_path']}" if a.get("profile_path") else "",
-        }
+        {"name": a.get("name", ""), "role": a.get("character", ""), "photo": f"https://image.tmdb.org/t/p/w185{a['profile_path']}" if a.get("profile_path") else ""}
         for a in (cred.get("cast") or [])[:8]
     ]
     trailer = ""
@@ -296,12 +459,8 @@ def _tmdb_enrich_item(tmdb_id: int, kind: str, api_key: str) -> Dict[str, Any]:
             break
     kids_safe = 1 if (det.get("adult") is False and any("anim" in g.lower() or "rodinn" in g.lower() or "family" in g.lower() for g in genres)) else 0
     return {
-        "genres": genres,
-        "director": director,
-        "cast": cast,
-        "trailer_url": trailer,
-        "kids_safe": kids_safe,
-        "age_rating": 6 if kids_safe else (18 if det.get("adult") else 12),
+        "genres": genres, "director": director, "cast": cast, "trailer_url": trailer,
+        "kids_safe": kids_safe, "age_rating": 6 if kids_safe else (18 if det.get("adult") else 12),
     }
 
 
@@ -320,13 +479,11 @@ def _tmdb_search(query: str, kind: str, api_key: str, year: Optional[int] = None
         is_tv = ep == "/search/tv"
         dt = r.get("first_air_date") if is_tv else r.get("release_date")
         out.append({
-            "tmdb_id": r.get("id"),
-            "kind": "tv" if is_tv else "movie",
+            "tmdb_id": r.get("id"), "kind": "tv" if is_tv else "movie",
             "title": r.get("name") if is_tv else r.get("title"),
             "original_title": r.get("original_name") if is_tv else r.get("original_title"),
             "year": int(dt[:4]) if dt and len(dt) >= 4 else None,
-            "overview": r.get("overview") or "",
-            "rating": round(float(r.get("vote_average") or 0), 1),
+            "overview": r.get("overview") or "", "rating": round(float(r.get("vote_average") or 0), 1),
             "poster_url": f"https://image.tmdb.org/t/p/w500{r['poster_path']}" if r.get("poster_path") else "",
             "backdrop_url": f"https://image.tmdb.org/t/p/w1280{r['backdrop_path']}" if r.get("backdrop_path") else "",
         })
@@ -334,7 +491,7 @@ def _tmdb_search(query: str, kind: str, api_key: str, year: Optional[int] = None
 
 
 # ==============================================================================
-# 4. REGISTRACE VAULTMEDIA SERVERU 2.0 + STUDIO PRO RODIČE
+# 5. REGISTRACE VAULTMEDIA SERVERU 2.0 + STUDIO PRO RODIČE
 # ==============================================================================
 def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
     router = APIRouter()
@@ -348,6 +505,48 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
     now_iso = ctx["now_iso"]
     _read_item_bytes = ctx["_read_item_bytes"]
     _folder_path_str = ctx["_folder_path_str"]
+
+    import main as _m
+
+    def _fast_stream_file_item(item: Dict[str, Any], range_header: Optional[str] = None):
+        mime = item.get("mime", "application/octet-stream")
+        if "inline_content" in item and item["inline_content"] is not None:
+            raw = item["inline_content"].encode("utf-8")
+            total = len(raw)
+            is_range, start, end = _parse_range(range_header, total)
+            if is_range:
+                end = total - 1 if end is None else max(start, min(end, total - 1))
+                chunk = raw[start : end + 1]
+                return Response(content=chunk, status_code=206, media_type=mime, headers={"Content-Range": f"bytes {start}-{end}/{total}", "Accept-Ranges": "bytes", "Content-Length": str(len(chunk))})
+            return Response(content=raw, status_code=200, media_type=mime, headers={"Accept-Ranges": "bytes", "Content-Length": str(total)})
+
+        lp = item.get("local_path")
+        if lp and os.path.exists(lp):
+            return _stream_local_file(lp, mime, range_header)
+
+        if item.get("hf_path") and item.get("hf_repo"):
+            hf_tok = getattr(_m, "HF_TOKEN", os.getenv("HF_TOKEN", "")).strip()
+            hf_type = getattr(_m, "HF_REPO_TYPE", "dataset").strip()
+            direct = _stream_hf_direct(item, mime, range_header, hf_type, hf_tok)
+            if direct is not None:
+                return direct
+
+            hf_dl = getattr(_m, "hf_hub_download", None)
+            if hf_dl:
+                for repo_try, path_try in ((item["hf_repo"], item["hf_path"]), (item.get("mirror_repo"), item.get("mirror_path"))):
+                    if not (repo_try and path_try):
+                        continue
+                    try:
+                        dl = hf_dl(repo_id=repo_try, filename=path_try, repo_type=hf_type, token=hf_tok)
+                        if dl and os.path.exists(dl):
+                            item["local_path"] = dl
+                            return _stream_local_file(dl, mime, range_header)
+                    except Exception:
+                        continue
+        raise HTTPException(status_code=404, detail="Obsah nenalezen")
+
+    # Zrychlí streaming i pro VFS Quick-Look a /api/files/raw/ v celém OS
+    _m._stream_file_item = _fast_stream_file_item
 
     def _get_conn() -> sqlite3.Connection:
         data_dir = os.getenv("DATA_DIR", "/data")
@@ -448,7 +647,6 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
         return f"prof:{prof['id']}"
 
     def _tmdb_key() -> str:
-        import main as _m
         return getattr(_m, "TMDB_API_KEY", os.getenv("TMDB_API_KEY", "")).strip()
 
     def _load_meta_map(conn: sqlite3.Connection) -> Dict[str, Dict[str, Any]]:
@@ -469,7 +667,6 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
         return {r["file_id"]: dict(r) for r in rows}
 
     def _scan_library(u: Dict[str, Any], prof: Dict[str, Any], apply_parental_filter: bool = True) -> Dict[str, Any]:
-        import main as _m
         fam_owner = prof.get("family_owner", "")
         can_access = getattr(_m, "can_access_item", lambda usr, it: True)
         all_files = [
@@ -643,10 +840,9 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
 
         return {"movies": movies, "series": series_list, "albums": albums_list, "tracks": tracks_all, "tmdb_configured": bool(_tmdb_key())}
 
-    # ==================== STREAMING & TITULKY & TEXTY ====================
+    # ==================== ULTRA-RYCHLÝ STREAMING & TITULKY ====================
     @router.get("/api/media/stream/{file_id}")
     def media_stream(file_id: str, request: Request):
-        import main as _m
         u, prof = _require_profile(request)
         if not prof.get("can_manage_family") and (prof.get("bedtime_locked") or prof.get("limit_reached")):
             raise HTTPException(status_code=403, detail="Přehrávání uzamčeno rodičovskou kontrolou")
@@ -660,10 +856,7 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
             raise HTTPException(status_code=403)
         if item.get("is_delta"):
             return RedirectResponse(url=f"/api/delta/stream/{file_id}", status_code=307)
-        stream_fn = getattr(_m, "_stream_file_item", None)
-        if stream_fn:
-            return stream_fn(item, range_header=request.headers.get("Range"))
-        return Response(content=_read_item_bytes(item), media_type=item.get("mime", "application/octet-stream"))
+        return _fast_stream_file_item(item, range_header=request.headers.get("Range"))
 
     @router.get("/api/media/subtitles/{file_id}.vtt")
     def media_subtitle_vtt(file_id: str, request: Request, offset: float = 0.0):
@@ -675,7 +868,6 @@ def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
 
     @router.post("/api/media/subtitles/upload")
     async def media_subtitle_upload(request: Request, video_file_id: str = Form(...), lang: str = Form("cs"), file: UploadFile = File(...)):
-        import main as _m
         u, _ = _require_media_admin(request)
         vid = next((f for f in STATE.get("files", []) if f["id"] == video_file_id and f.get("type") == "file"), None)
         if not vid:
