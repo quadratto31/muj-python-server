@@ -1,26 +1,41 @@
 import os
 import re
-import ssl
 import sys
-import html
-import time
-import uuid
 import json
-import socket
+import uuid
 import sqlite3
-import zipfile
-import hashlib
-import secrets
-import tempfile
 import mimetypes
-import ipaddress
 import urllib.parse
 import urllib.request
 import urllib.error
-from datetime import datetime, timezone, timedelta
-from typing import Dict, Any, List, Optional
+from typing import Dict, Any, List, Optional, Tuple
 from fastapi import APIRouter, Request, HTTPException, UploadFile, File, Form
-from fastapi.responses import HTMLResponse, StreamingResponse, Response
+from fastapi.responses import HTMLResponse, Response, RedirectResponse, StreamingResponse
+
+
+VIDEO_EXTS = (".mp4", ".mkv", ".webm", ".mov", ".avi", ".m4v")
+AUDIO_EXTS = (".mp3", ".flac", ".wav", ".ogg", ".m4a", ".aac", ".opus")
+SUB_EXTS = (".srt", ".vtt")
+IMG_EXTS = (".jpg", ".jpeg", ".png", ".webp")
+MAX_OPEN_RANGE_CHUNK = 4 * 1024 * 1024
+
+NOISE_TOKENS = {
+    "2160p", "1080p", "720p", "480p", "4k", "uhd", "hd", "fhd", "hdr", "hdr10",
+    "dv", "dolby", "vision", "atmos", "bluray", "bdrip", "brrip", "webrip",
+    "web-dl", "webdl", "web", "hdtv", "dvdrip", "x264", "x265", "h264", "h265",
+    "hevc", "av1", "aac", "ac3", "dts", "dd5", "ddp5", "10bit", "8bit",
+    "yify", "rarbg", "czdub", "dabing", "titulky", "extended", "remastered",
+    "unrated", "directors", "cut", "proper", "repack", "multi",
+}
+
+LANG_NAMES = {
+    "cs": "Čeština", "cz": "Čeština", "cze": "Čeština",
+    "sk": "Slovenština", "slk": "Slovenština",
+    "en": "Angličtina", "eng": "Angličtina",
+    "de": "Němčina", "ger": "Němčina",
+    "fr": "Francouzština", "es": "Španělština",
+    "forced": "Forced (jen cizí řeč)",
+}
 
 
 def _get_main_mod():
@@ -30,90 +45,407 @@ def _get_main_mod():
     return m
 
 
-def _srt_to_vtt(text: str) -> str:
-    clean = text.replace("\r\n", "\n").replace("\r", "\n").strip()
-    clean = re.sub(r"(\d{2}:\d{2}:\d{2}),(\d{3})", r"\1.\2", clean)
-    if not clean.startswith("WEBVTT"):
-        return "WEBVTT\n\n" + clean + "\n"
-    return clean + "\n"
+def _slugify(val: str) -> str:
+    return re.sub(r"[^a-z0-9]+", "-", (val or "").lower()).strip("-") or "item"
 
 
-def _is_public_host(hostname: str) -> bool:
-    try:
-        infos = socket.getaddrinfo(hostname, None)
-    except Exception:
-        return False
-    for info in infos:
-        ip_str = info[4][0].split("%")[0]
+def _guess_video_mime(filename: str, current_mime: str) -> str:
+    low = (filename or "").lower()
+    if low.endswith((".mp4", ".m4v", ".mov", ".mkv")):
+        return "video/mp4"
+    if low.endswith(".webm"):
+        return "video/webm"
+    if low.endswith(".mp3"):
+        return "audio/mpeg"
+    if low.endswith(".flac"):
+        return "audio/flac"
+    if low.endswith(".wav"):
+        return "audio/wav"
+    if low.endswith(".m4a"):
+        return "audio/mp4"
+    if low.endswith(".ogg"):
+        return "audio/ogg"
+    if current_mime and current_mime != "application/octet-stream":
+        return current_mime
+    return mimetypes.guess_type(filename)[0] or "application/octet-stream"
+
+
+def _extract_badges(raw: str) -> List[str]:
+    low = raw.lower()
+    badges: List[str] = []
+    if re.search(r"\b(2160p|4k|uhd)\b", low):
+        badges.append("4K")
+    elif re.search(r"\b(1080p|fhd)\b", low):
+        badges.append("1080p")
+    elif re.search(r"\b(720p|hd)\b", low):
+        badges.append("720p")
+    if re.search(r"\b(hdr|hdr10|dv)\b", low):
+        badges.append("HDR")
+    if re.search(r"\b(hevc|x265|h265)\b", low):
+        badges.append("HEVC")
+    if re.search(r"\b(cz|cze|czdub|dabing)\b", low):
+        badges.append("CZ")
+    if re.search(r"\b(sk|slk)\b", low):
+        badges.append("SK")
+    if re.search(r"\b(en|eng)\b", low):
+        badges.append("EN")
+    return badges
+
+
+def _clean_title(raw: str) -> Tuple[str, Optional[int]]:
+    s = re.sub(r"[._]+", " ", raw)
+    s = re.sub(r"[\[\(][^\]\)]*[\]\)]", lambda m: " " + m.group(0)[1:-1] + " ", s)
+    year = None
+    ym = re.findall(r"\b(19\d{2}|20[0-3]\d)\b", s)
+    if ym:
+        year = int(ym[-1])
+        s = s[: s.rfind(ym[-1])].strip()
+    cleaned: List[str] = []
+    for tok in re.split(r"\s+", s):
+        if not tok:
+            continue
+        if tok.lower().strip("-,:;") in NOISE_TOKENS:
+            break
+        cleaned.append(tok)
+    res = " ".join(cleaned).strip(" -–—.,")
+    return (res or raw.strip()), year
+
+
+def parse_video_metadata(filename: str, folder_path: str) -> Dict[str, Any]:
+    stem = filename.rsplit(".", 1)[0]
+    badges = _extract_badges(folder_path + "/" + stem)
+    low_fp = folder_path.lower()
+    is_kids_folder = any(k in low_fp for k in ("pohadk", "pohádk", "kids", "deti", "děti", "anim"))
+
+    m_se = re.search(r"(?i)\bS(\d{1,2})\s*[._ -]?\s*E(\d{1,3})\b", stem)
+    if not m_se:
+        m_se = re.search(r"(?i)\b(\d{1,2})x(\d{1,3})\b", stem)
+    if m_se:
+        season = int(m_se.group(1))
+        episode = int(m_se.group(2))
+        before = stem[: m_se.start()].strip(" ._-")
+        after = stem[m_se.end() :].strip(" ._-")
+        show_raw = before
+        if not show_raw:
+            parts = [p for p in folder_path.strip("/").split("/") if p]
+            for part in reversed(parts):
+                if not re.match(r"(?i)^(season|s[eé]rie|[řr]ada|s)\s*\d+$", part):
+                    show_raw = part
+                    break
+        show_title, year = _clean_title(show_raw or "Neznámý seriál")
+        ep_title = "Epizoda " + str(episode)
+        if after:
+            ep_parsed, _ = _clean_title(after)
+            if ep_parsed and ep_parsed.lower() not in NOISE_TOKENS:
+                ep_title = ep_parsed
+        return {
+            "kind": "episode",
+            "media_key": "tv:" + _slugify(show_title),
+            "show_title": show_title,
+            "season": season,
+            "episode": episode,
+            "title": ep_title,
+            "year": year,
+            "badges": badges,
+            "kids_hint": is_kids_folder,
+        }
+
+    parts = [p for p in folder_path.strip("/").split("/") if p]
+    if len(parts) >= 2:
+        m_dir_s = re.match(r"(?i)^(?:season|s[eé]rie|[řr]ada|s)\s*(\d{1,2})$", parts[-1])
+        m_ep = re.match(r"^(\d{1,3})(?:\s*[-._ ]\s*(.+))?$", stem)
+        if m_dir_s and m_ep:
+            season = int(m_dir_s.group(1))
+            episode = int(m_ep.group(1))
+            show_title, year = _clean_title(parts[-2])
+            ep_raw = m_ep.group(2) or ""
+            ep_title = "Epizoda " + str(episode)
+            if ep_raw:
+                ep_title, _ = _clean_title(ep_raw)
+            return {
+                "kind": "episode",
+                "media_key": "tv:" + _slugify(show_title),
+                "show_title": show_title,
+                "season": season,
+                "episode": episode,
+                "title": ep_title,
+                "year": year,
+                "badges": badges,
+                "kids_hint": is_kids_folder,
+            }
+
+    movie_title, year = _clean_title(stem)
+    return {
+        "kind": "movie",
+        "media_key": "movie:" + _slugify(movie_title) + "_" + (str(year) if year else "x"),
+        "title": movie_title,
+        "year": year,
+        "badges": badges,
+        "kids_hint": is_kids_folder,
+    }
+
+
+def parse_audio_metadata(filename: str, folder_path: str) -> Dict[str, Any]:
+    stem = filename.rsplit(".", 1)[0]
+    ext = filename.rsplit(".", 1)[-1].upper() if "." in filename else "AUDIO"
+    parts = [p for p in folder_path.strip("/").split("/") if p]
+    track_no = 0
+    work = stem
+    m_tr = re.match(r"^(\d{1,3})\s*[-._ ]\s*(.+)$", stem)
+    if m_tr:
+        track_no = int(m_tr.group(1))
+        work = m_tr.group(2).strip()
+    artist, album, title = "Neznámý interpret", "Neznámé album", work
+    segs = [x.strip() for x in work.split(" - ") if x.strip()]
+    if len(segs) >= 3:
+        artist, album, title = segs[0], segs[1], " - ".join(segs[2:])
+    elif len(segs) == 2:
+        artist, title = segs[0], segs[1]
+        if parts:
+            album = parts[-1]
+    elif len(parts) >= 2:
+        artist, album = parts[-2], parts[-1]
+    elif len(parts) == 1:
+        album = parts[-1]
+    return {
+        "kind": "track",
+        "media_key": "album:" + _slugify(artist) + "_" + _slugify(album),
+        "artist": artist,
+        "album": album,
+        "track_no": track_no,
+        "title": title,
+        "codec": ext,
+    }
+
+
+def _decode_subtitle_bytes(raw: bytes) -> str:
+    for enc in ("utf-8-sig", "utf-8", "cp1250", "iso-8859-2", "latin-1"):
         try:
-            ip_obj = ipaddress.ip_address(ip_str)
-            if (
-                ip_obj.is_private
-                or ip_obj.is_loopback
-                or ip_obj.is_link_local
-                or ip_obj.is_multicast
-                or ip_obj.is_reserved
-                or ip_obj.is_unspecified
-            ):
-                return False
+            return raw.decode(enc)
         except Exception:
-            return False
-    return bool(infos)
+            continue
+    return raw.decode("utf-8", errors="ignore")
 
 
-def _stream_item_response(item: Dict[str, Any], as_attachment: bool = False) -> Response:
-    _m = _get_main_mod()
-    mime = item.get("mime") or mimetypes.guess_type(item.get("name", ""))[0] or "application/octet-stream"
-    headers: Dict[str, str] = {}
-    if as_attachment:
-        safe_fn = re.sub(r'["\r\n]', "_", item.get("name", "file.bin"))
-        headers["Content-Disposition"] = 'attachment; filename="' + safe_fn + '"'
-
-    lp = item.get("local_path")
-    if lp and os.path.exists(lp):
-        size = os.path.getsize(lp)
-        headers["Content-Length"] = str(size)
-        def _gen_loc():
-            with open(lp, "rb") as fp:
-                while True:
-                    ch = fp.read(262144)
-                    if not ch:
-                        break
-                    yield ch
-        return StreamingResponse(_gen_loc(), media_type=mime, headers=headers)
-
-    if "inline_content" in item and item["inline_content"] is not None:
-        return Response(content=item["inline_content"].encode("utf-8"), media_type=mime, headers=headers)
-
-    hf_dl = getattr(_m, "hf_hub_download", None)
-    hf_tok = getattr(_m, "HF_TOKEN", os.getenv("HF_TOKEN", "")).strip()
-    hf_type = getattr(_m, "HF_REPO_TYPE", os.getenv("HF_REPO_TYPE", "dataset")).strip()
-    if hf_dl and item.get("hf_repo") and item.get("hf_path"):
-        cached = hf_dl(repo_id=item["hf_repo"], filename=item["hf_path"], repo_type=hf_type, token=hf_tok or None)
-        if cached and os.path.exists(cached):
-            size = os.path.getsize(cached)
-            headers["Content-Length"] = str(size)
-            def _gen_hf():
-                with open(cached, "rb") as fp:
-                    while True:
-                        ch = fp.read(262144)
-                        if not ch:
-                            break
-                        yield ch
-            return StreamingResponse(_gen_hf(), media_type=mime, headers=headers)
-    raise HTTPException(status_code=404, detail="Obsah souboru není dostupný")
+def _shift_vtt_ts(ts_str: str, offset_sec: float) -> str:
+    parts = ts_str.replace(",", ".").split(":")
+    if len(parts) == 3:
+        h, m, s = int(parts[0]), int(parts[1]), float(parts[2])
+    elif len(parts) == 2:
+        h, m, s = 0, int(parts[0]), float(parts[1])
+    else:
+        return ts_str
+    total = max(0.0, h * 3600 + m * 60 + s + offset_sec)
+    return "%02d:%02d:%06.3f" % (int(total // 3600), int((total % 3600) // 60), total % 60)
 
 
-def register_os_v6_api(app, ctx: Dict[str, Any]) -> None:
+def convert_to_vtt(raw_bytes: bytes, offset_sec: float = 0.0) -> str:
+    text = _decode_subtitle_bytes(raw_bytes).replace("\r\n", "\n").replace("\r", "\n").strip()
+    out: List[str] = ["WEBVTT", ""]
+    ts_re = re.compile(r"(\d{1,2}:\d{2}:\d{2}[,.]\d{3})\s*-->\s*(\d{1,2}:\d{2}:\d{2}[,.]\d{3})(.*)")
+    for line in text.split("\n"):
+        m = ts_re.match(line.strip())
+        if m:
+            out.append(_shift_vtt_ts(m.group(1), offset_sec) + " --> " + _shift_vtt_ts(m.group(2), offset_sec) + (m.group(3) or ""))
+        elif line.strip() != "WEBVTT":
+            out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def detect_sub_lang(sub_name: str, video_stem: str) -> Tuple[str, str]:
+    sub_stem = sub_name.rsplit(".", 1)[0]
+    suffix = sub_stem[len(video_stem) :].strip(" ._-").lower() if sub_stem.lower().startswith(video_stem.lower()) else ""
+    code = suffix.split(".")[0].split("_")[0] if suffix else "cs"
+    if not code or len(code) > 6:
+        code = "cs"
+    return code, LANG_NAMES.get(code, code.upper())
+
+
+# ==============================================================================
+# BLESKOVÝ ZERO-RAM RANGE STREAMING (STRIP AUTH ON REDIRECT + FALLBACK CACHE)
+# ==============================================================================
+def _parse_range_header(range_header: Optional[str], total: int) -> Tuple[int, int, int]:
+    if not range_header or not range_header.startswith("bytes="):
+        if total > MAX_OPEN_RANGE_CHUNK:
+            return 0, MAX_OPEN_RANGE_CHUNK - 1, 206
+        return 0, max(0, total - 1), 200
+    spec = range_header.replace("bytes=", "", 1).split(",")[0].strip()
+    s_str, e_str = spec.split("-", 1) if "-" in spec else (spec, "")
+    start = int(s_str) if s_str else max(0, total - int(e_str))
+    end = int(e_str) if (e_str and s_str) else min(total - 1, start + MAX_OPEN_RANGE_CHUNK - 1)
+    start = max(0, min(start, max(0, total - 1)))
+    end = max(start, min(end, max(0, total - 1)))
+    return start, end, 206
+
+
+def _stream_local_file_fast(path: str, media_type: str, range_header: Optional[str]) -> Response:
+    total = os.path.getsize(path)
+    if total == 0:
+        return Response(content=b"", media_type=media_type)
+    start, end, status_code = _parse_range_header(range_header, total)
+    length = end - start + 1
+
+    def _gen():
+        remaining = length
+        with open(path, "rb") as fp:
+            fp.seek(start)
+            while remaining > 0:
+                chunk = fp.read(min(262144, remaining))
+                if not chunk:
+                    break
+                remaining -= len(chunk)
+                yield chunk
+
+    headers = {
+        "Accept-Ranges": "bytes",
+        "Content-Length": str(length),
+        "Cache-Control": "private, max-age=3600",
+    }
+    if status_code == 206:
+        headers["Content-Range"] = "bytes " + str(start) + "-" + str(end) + "/" + str(total)
+    return StreamingResponse(_gen(), status_code=status_code, media_type=media_type, headers=headers)
+
+
+class _StripAuthRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new_req = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new_req is not None:
+            if urllib.parse.urlparse(req.full_url).netloc != urllib.parse.urlparse(new_req.full_url).netloc:
+                new_req.remove_header("Authorization")
+                new_req.headers.pop("Authorization", None)
+                new_req.unredirected_hdrs.pop("Authorization", None)
+        return new_req
+
+
+def _stream_hf_fast(repo_id: str, hf_path: str, repo_type: str, hf_token: str, media_type: str, range_header: Optional[str]) -> Optional[Response]:
+    quoted = urllib.parse.quote(hf_path.lstrip("/"), safe="/")
+    prefix = "https://huggingface.co/datasets/" if repo_type == "dataset" else "https://huggingface.co/"
+    base = prefix + repo_id + "/resolve/main/" + quoted
+
+    fwd_range = range_header or ("bytes=0-" + str(MAX_OPEN_RANGE_CHUNK - 1))
+    if fwd_range.endswith("-"):
+        try:
+            s_val = int(fwd_range.replace("bytes=", "", 1)[:-1])
+            fwd_range = "bytes=" + str(s_val) + "-" + str(s_val + MAX_OPEN_RANGE_CHUNK - 1)
+        except Exception:
+            pass
+
+    req_headers: Dict[str, str] = {"User-Agent": "VaultMedia-Stream/2.1", "Range": fwd_range}
+    if hf_token:
+        req_headers["Authorization"] = "Bearer " + hf_token
+
+    try:
+        opener = urllib.request.build_opener(_StripAuthRedirectHandler())
+        upstream = opener.open(urllib.request.Request(base, headers=req_headers, method="GET"), timeout=20)
+    except urllib.error.HTTPError as he:
+        return Response(status_code=416) if he.code == 416 else None
+    except Exception:
+        return None
+
+    resp_headers: Dict[str, str] = {"Accept-Ranges": "bytes", "Cache-Control": "private, max-age=3600"}
+    for h_name in ("Content-Range", "Content-Length"):
+        val = upstream.headers.get(h_name)
+        if val:
+            resp_headers[h_name] = val
+
+    def _gen_hf():
+        try:
+            while True:
+                buf = upstream.read(262144)
+                if not buf:
+                    break
+                yield buf
+        finally:
+            try:
+                upstream.close()
+            except Exception:
+                pass
+
+    return StreamingResponse(_gen_hf(), status_code=upstream.getcode() or 200, media_type=media_type, headers=resp_headers)
+
+
+# ==============================================================================
+# TMDB API
+# ==============================================================================
+def _tmdb_get(path: str, api_key: str, params: Optional[Dict[str, str]] = None) -> Optional[Dict[str, Any]]:
+    if not api_key:
+        return None
+    q = {"api_key": api_key}
+    if params:
+        q.update(params)
+    url = "https://api.themoviedb.org/3" + path + "?" + urllib.parse.urlencode(q)
+    try:
+        req = urllib.request.Request(url, headers={"Accept": "application/json", "User-Agent": "VaultMedia/2.0"})
+        with urllib.request.urlopen(req, timeout=5.0) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+    except Exception:
+        return None
+
+
+def _tmdb_enrich_item(tmdb_id: int, kind: str, api_key: str) -> Dict[str, Any]:
+    ep = ("/tv/" if kind in ("tv", "episode") else "/movie/") + str(tmdb_id)
+    det = _tmdb_get(ep, api_key, {"language": "cs-CZ", "append_to_response": "credits,videos"})
+    if not det:
+        return {}
+    genres = [g["name"] for g in (det.get("genres") or []) if g.get("name")][:5]
+    cred = det.get("credits") or {}
+    director = next((c.get("name", "") for c in (cred.get("crew") or []) if c.get("job") in ("Director", "Creator")), "")
+    if not director and det.get("created_by"):
+        director = det["created_by"][0].get("name", "")
+    cast = []
+    for a in (cred.get("cast") or [])[:8]:
+        pp = a.get("profile_path")
+        cast.append({"name": a.get("name", ""), "role": a.get("character", ""), "photo": ("https://image.tmdb.org/t/p/w185" + pp) if pp else ""})
+    trailer = ""
+    for v in ((det.get("videos") or {}).get("results") or []):
+        if v.get("site") == "YouTube" and v.get("type") in ("Trailer", "Teaser"):
+            trailer = "https://www.youtube.com/embed/" + str(v.get("key", "")) + "?autoplay=1"
+            break
+    kids_safe = 1 if (det.get("adult") is False and any(("anim" in g.lower() or "rodinn" in g.lower() or "family" in g.lower()) for g in genres)) else 0
+    return {"genres": genres, "director": director, "cast": cast, "trailer_url": trailer, "kids_safe": kids_safe, "age_rating": 6 if kids_safe else (18 if det.get("adult") else 12)}
+
+
+def _tmdb_search(query: str, kind: str, api_key: str, year: Optional[int] = None) -> List[Dict[str, Any]]:
+    ep = "/search/tv" if kind in ("tv", "episode") else "/search/movie"
+    params = {"query": query, "language": "cs-CZ", "include_adult": "false"}
+    if year and ep == "/search/movie":
+        params["year"] = str(year)
+    results = (_tmdb_get(ep, api_key, params) or {}).get("results") or []
+    if not results and year:
+        params.pop("year", None)
+        results = (_tmdb_get(ep, api_key, params) or {}).get("results") or []
+    out = []
+    for r in results[:8]:
+        is_tv = ep == "/search/tv"
+        dt = r.get("first_air_date") if is_tv else r.get("release_date")
+        pp, bp = r.get("poster_path"), r.get("backdrop_path")
+        out.append({
+            "tmdb_id": r.get("id"), "kind": "tv" if is_tv else "movie",
+            "title": r.get("name") if is_tv else r.get("title"),
+            "original_title": r.get("original_name") if is_tv else r.get("original_title"),
+            "year": int(dt[:4]) if dt and len(dt) >= 4 else None,
+            "overview": r.get("overview") or "", "rating": round(float(r.get("vote_average") or 0), 1),
+            "poster_url": ("https://image.tmdb.org/t/p/w500" + pp) if pp else "",
+            "backdrop_url": ("https://image.tmdb.org/t/p/w1280" + bp) if bp else "",
+        })
+    return out
+
+
+# ==============================================================================
+# REGISTRACE ROUTERU PRO VAULTMEDIA SERVER
+# ==============================================================================
+def register_media_server_api(app, ctx: Dict[str, Any]) -> None:
     router = APIRouter()
     STATE = ctx["STATE"]
     STATE_LOCK = ctx["STATE_LOCK"]
     NODE_ID = ctx["NODE_ID"]
     require_user = ctx["require_user"]
+    current_user = ctx["current_user"]
     save_state = ctx["save_state"]
     add_audit = ctx["add_audit"]
     now_iso = ctx["now_iso"]
     _read_item_bytes = ctx["_read_item_bytes"]
+    _folder_path_str = ctx["_folder_path_str"]
 
     def _get_conn() -> sqlite3.Connection:
         data_dir = os.getenv("DATA_DIR", "/data")
@@ -124,683 +456,613 @@ def register_os_v6_api(app, ctx: Dict[str, Any]) -> None:
         conn.row_factory = sqlite3.Row
         conn.execute("PRAGMA journal_mode=WAL")
         conn.execute("""
-            CREATE TABLE IF NOT EXISTS v6_shares (
-                slug TEXT PRIMARY KEY,
-                file_id TEXT NOT NULL,
-                owner TEXT NOT NULL,
-                password_hash TEXT DEFAULT '',
-                expires_at TEXT DEFAULT '',
-                max_downloads INTEGER DEFAULT 0,
-                downloads INTEGER DEFAULT 0,
-                created_at TEXT NOT NULL
+            CREATE TABLE IF NOT EXISTS media_meta (
+                media_key TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL, original_title TEXT DEFAULT '',
+                year INTEGER, overview TEXT DEFAULT '', poster_url TEXT DEFAULT '', backdrop_url TEXT DEFAULT '',
+                rating REAL DEFAULT 0, genres_json TEXT DEFAULT '[]', tmdb_id INTEGER,
+                age_rating INTEGER DEFAULT 0, kids_safe INTEGER DEFAULT 0,
+                intro_start INTEGER DEFAULT 0, intro_end INTEGER DEFAULT 0, credits_start INTEGER DEFAULT 0,
+                director TEXT DEFAULT '', cast_json TEXT DEFAULT '[]', trailer_url TEXT DEFAULT '', updated_at TEXT NOT NULL
+            )
+        """)
+        existing_cols = {r["name"] for r in conn.execute("PRAGMA table_info(media_meta)").fetchall()}
+        for col_name, col_def in (
+            ("age_rating", "INTEGER DEFAULT 0"), ("kids_safe", "INTEGER DEFAULT 0"),
+            ("intro_start", "INTEGER DEFAULT 0"), ("intro_end", "INTEGER DEFAULT 0"),
+            ("credits_start", "INTEGER DEFAULT 0"), ("director", "TEXT DEFAULT ''"),
+            ("cast_json", "TEXT DEFAULT '[]'"), ("trailer_url", "TEXT DEFAULT ''"),
+        ):
+            if col_name not in existing_cols:
+                conn.execute("ALTER TABLE media_meta ADD COLUMN " + col_name + " " + col_def)
+        conn.execute("""
+            CREATE TABLE IF NOT EXISTS media_progress (
+                username TEXT NOT NULL, file_id TEXT NOT NULL, position_sec REAL DEFAULT 0,
+                duration_sec REAL DEFAULT 0, completed INTEGER DEFAULT 0, updated_at TEXT NOT NULL,
+                PRIMARY KEY (username, file_id)
             )
         """)
         conn.execute("""
-            CREATE TABLE IF NOT EXISTS v6_dropzones (
-                id TEXT PRIMARY KEY,
-                slug TEXT UNIQUE NOT NULL,
-                title TEXT NOT NULL,
-                folder_id TEXT DEFAULT '',
-                owner TEXT NOT NULL,
-                pin_hash TEXT DEFAULT '',
-                has_pin INTEGER DEFAULT 0,
-                uploads_count INTEGER DEFAULT 0,
-                expires_at TEXT DEFAULT '',
-                created_at TEXT NOT NULL
+            CREATE TABLE IF NOT EXISTS media_collections (
+                id TEXT PRIMARY KEY, owner TEXT NOT NULL, name TEXT NOT NULL,
+                kind TEXT NOT NULL, items_json TEXT DEFAULT '[]', created_at TEXT NOT NULL
             )
         """)
         conn.commit()
         return conn
 
-    STATE.setdefault("v6_notes", [{"id": "note_welcome", "owner": "admin", "title": "Vítej ve VaultNotes Wiki", "content": "# VaultGrid Suite\n\nSoukromý **Markdown editor**.", "updated_at": now_iso()}])
-    STATE.setdefault("v6_kanban", [{"id": "kb_1", "owner": "admin", "title": "Otestovat P2P WebRTC stream", "col": "doing", "priority": "high", "tag": "Remote"}])
-    STATE.setdefault("v6_calendar", [])
-    STATE.setdefault("v6_favorites", {})
-    STATE.setdefault("v6_prefs", {})
-    STATE.setdefault("v6_shares", {})
-    STATE.setdefault("v6_dropzones", [])
-    STATE.setdefault("v6_media_progress", {})
-    STATE.setdefault("v6_webhooks", {})
+    def _active_profile(request: Request, user: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        if hasattr(app.state, "get_active_profile"):
+            return app.state.get_active_profile(request, user)
+        return {
+            "id": "u_" + user["username"].lower(),
+            "name": user.get("display_name") or user["username"],
+            "role": "parent", "max_rating": 18, "kids_mode": False,
+            "can_upload_media": True, "can_manage_family": True,
+            "bedtime_locked": False, "limit_reached": False,
+            "family_owner": user["username"].lower(),
+        }
 
-    def _can_see(u: Dict[str, Any], owner: str) -> bool:
-        if u.get("role") in ("superadmin", "admin"):
-            return True
-        return str(owner or "").lower() == u["username"].lower()
-
-    def _is_expired(iso_str: str) -> bool:
-        if not iso_str:
-            return False
-        try:
-            dt = datetime.fromisoformat(iso_str.replace("Z", "+00:00"))
-            return datetime.now(timezone.utc) > dt
-        except Exception:
-            return False
-
-    def _find_share(slug: str) -> Optional[Dict[str, Any]]:
-        clean = slug.strip().strip("/").lower()
-        with _get_conn() as conn:
-            row = conn.execute("SELECT * FROM v6_shares WHERE lower(slug)=?", (clean,)).fetchone()
-            if row:
-                return dict(row)
-        for k, v in STATE.get("v6_shares", {}).items():
-            if k.lower() == clean:
-                return v
-        # Fallback na share_token přímo u souboru ve VFS
-        for f in STATE.get("files", []):
-            if not f.get("trashed") and str(f.get("share_token") or "").lower() == clean:
-                return {"slug": clean, "file_id": f["id"], "owner": "vfs", "password_hash": "", "expires_at": "", "max_downloads": 0, "downloads": 0}
-        return None
-
-    # ==================== VAULTNOTES, VAULTBOARD, VAULTCAL ====================
-    @router.get("/api/v6/notes")
-    def v6_list_notes(request: Request):
+    def _require_profile(request: Request) -> Tuple[Dict[str, Any], Dict[str, Any]]:
         u = require_user(request)
-        return {"ok": True, "notes": [n for n in STATE.get("v6_notes", []) if _can_see(u, n.get("owner", ""))]}
+        prof = _active_profile(request, u)
+        if not prof:
+            raise HTTPException(status_code=403, detail="Vyžadován výběr profilu na /profiles")
+        return u, prof
 
-    @router.post("/api/v6/notes")
-    async def v6_save_note(request: Request):
-        u = require_user(request)
-        body = await request.json()
-        nid = str(body.get("id") or "").strip()
-        title = str(body.get("title") or "Nová poznámka").strip()[:120]
-        content = str(body.get("content") or "")
-        with STATE_LOCK:
-            notes = STATE.setdefault("v6_notes", [])
-            existing = next((n for n in notes if n["id"] == nid), None) if nid else None
-            if existing:
-                if not _can_see(u, existing.get("owner", "")):
-                    raise HTTPException(status_code=403)
-                existing["title"], existing["content"], existing["updated_at"] = title, content, now_iso()
-                rec = existing
-            else:
-                rec = {"id": "note_" + uuid.uuid4().hex[:8], "owner": u["username"], "title": title, "content": content, "updated_at": now_iso()}
-                notes.insert(0, rec)
-        save_state(STATE, sync_hf=True)
-        return {"ok": True, "note": rec}
+    def _require_media_admin(request: Request) -> Tuple[Dict[str, Any], Dict[str, Any]]:
+        u, prof = _require_profile(request)
+        if not (prof.get("can_upload_media") or prof.get("can_manage_family")):
+            raise HTTPException(status_code=403, detail="Přístup pouze pro hlavního rodiče nebo správce médií.")
+        return u, prof
 
-    @router.delete("/api/v6/notes/{nid}")
-    def v6_del_note(nid: str, request: Request):
-        u = require_user(request)
-        with STATE_LOCK:
-            STATE["v6_notes"] = [n for n in STATE.get("v6_notes", []) if not (n["id"] == nid and _can_see(u, n.get("owner", "")))]
-        save_state(STATE, sync_hf=True)
-        return {"ok": True}
+    def _profile_scope_key(prof: Dict[str, Any]) -> str:
+        return "prof:" + str(prof["id"])
 
-    @router.get("/api/v6/kanban")
-    def v6_list_kanban(request: Request):
-        u = require_user(request)
-        return {"ok": True, "tasks": [t for t in STATE.get("v6_kanban", []) if _can_see(u, t.get("owner", ""))]}
+    def _tmdb_key() -> str:
+        return getattr(_get_main_mod(), "TMDB_API_KEY", os.getenv("TMDB_API_KEY", "")).strip()
 
-    @router.post("/api/v6/kanban")
-    async def v6_save_kanban(request: Request):
-        u = require_user(request)
-        body = await request.json()
-        tid = str(body.get("id") or "").strip()
-        col = str(body.get("col") or "todo")
-        col = col if col in ("backlog", "todo", "doing", "done") else "todo"
-        prio = str(body.get("priority") or "med")
-        prio = prio if prio in ("low", "med", "high") else "med"
-        with STATE_LOCK:
-            tasks = STATE.setdefault("v6_kanban", [])
-            existing = next((t for t in tasks if t["id"] == tid), None) if tid else None
-            if existing:
-                if not _can_see(u, existing.get("owner", "")):
-                    raise HTTPException(status_code=403)
-                if body.get("title"):
-                    existing["title"] = str(body["title"]).strip()[:120]
-                existing["col"], existing["priority"] = col, prio
-                if "tag" in body:
-                    existing["tag"] = str(body["tag"]).strip()[:24]
-                rec = existing
-            else:
-                rec = {"id": "kb_" + uuid.uuid4().hex[:8], "owner": u["username"], "title": str(body.get("title") or "Úkol").strip()[:120], "col": col, "priority": prio, "tag": str(body.get("tag") or "General").strip()[:24], "created_at": now_iso()}
-                tasks.insert(0, rec)
-        save_state(STATE, sync_hf=True)
-        return {"ok": True, "task": rec}
+    def _load_meta_map(conn: sqlite3.Connection) -> Dict[str, Dict[str, Any]]:
+        out = {}
+        for r in conn.execute("SELECT * FROM media_meta").fetchall():
+            d = dict(r)
+            for jf, key in (("genres_json", "genres"), ("cast_json", "cast")):
+                try:
+                    d[key] = json.loads(d.get(jf) or "[]")
+                except Exception:
+                    d[key] = []
+            out[d["media_key"]] = d
+        return out
 
-    @router.delete("/api/v6/kanban/{tid}")
-    def v6_del_kanban(tid: str, request: Request):
-        u = require_user(request)
-        with STATE_LOCK:
-            STATE["v6_kanban"] = [t for t in STATE.get("v6_kanban", []) if not (t["id"] == tid and _can_see(u, t.get("owner", "")))]
-        save_state(STATE, sync_hf=True)
-        return {"ok": True}
+    def _load_progress_map(conn: sqlite3.Connection, scope_key: str) -> Dict[str, Dict[str, Any]]:
+        return {r["file_id"]: dict(r) for r in conn.execute("SELECT * FROM media_progress WHERE username=?", (scope_key,)).fetchall()}
 
-    @router.get("/api/v6/calendar")
-    def v6_list_cal(request: Request):
-        u = require_user(request)
-        return {"ok": True, "events": [e for e in STATE.get("v6_calendar", []) if _can_see(u, e.get("owner", ""))]}
-
-    @router.post("/api/v6/calendar")
-    async def v6_add_cal(request: Request):
-        u = require_user(request)
-        body = await request.json()
-        date_str, title = str(body.get("date") or "")[:10], str(body.get("title") or "").strip()[:100]
-        if not date_str or not title:
-            raise HTTPException(status_code=400, detail="Zadej datum a název události.")
-        rec = {"id": "ev_" + uuid.uuid4().hex[:8], "owner": u["username"], "date": date_str, "time": str(body.get("time") or "")[:8], "title": title, "color": str(body.get("color") or "cyan")[:16]}
-        with STATE_LOCK:
-            STATE.setdefault("v6_calendar", []).append(rec)
-        save_state(STATE, sync_hf=True)
-        return {"ok": True, "event": rec}
-
-    @router.delete("/api/v6/calendar/{eid}")
-    def v6_del_cal(eid: str, request: Request):
-        u = require_user(request)
-        with STATE_LOCK:
-            STATE["v6_calendar"] = [e for e in STATE.get("v6_calendar", []) if not (e["id"] == eid and _can_see(u, e.get("owner", "")))]
-        save_state(STATE, sync_hf=True)
-        return {"ok": True}
-
-    @router.get("/api/v6/favorites")
-    def v6_get_favs(request: Request):
-        u = require_user(request)
-        return {"ok": True, "items": STATE.get("v6_favorites", {}).get(u["username"].lower(), [])}
-
-    @router.post("/api/v6/favorites/toggle")
-    async def v6_toggle_fav(request: Request):
-        u = require_user(request)
-        fid = str((await request.json()).get("id") or "").strip()
-        uname = u["username"].lower()
-        with STATE_LOCK:
-            favs = STATE.setdefault("v6_favorites", {}).setdefault(uname, [])
-            if fid in favs:
-                favs.remove(fid)
-            else:
-                favs.append(fid)
-        save_state(STATE, sync_hf=False)
-        return {"ok": True, "items": favs}
-
-    @router.post("/api/v6/prefs")
-    async def v6_save_prefs(request: Request):
-        u = require_user(request)
-        body = await request.json()
-        uname = u["username"].lower()
-        with STATE_LOCK:
-            cur = STATE.setdefault("v6_prefs", {}).setdefault(uname, {})
-            for k in ("theme", "sound_fx", "reduce_motion", "focus_mode"):
-                if k in body:
-                    cur[k] = body[k]
-        save_state(STATE, sync_hf=False)
-        return {"ok": True, "prefs": cur}
-
-    # ==================== MÉDIA (RYCHLÉ V OS) ====================
-    @router.get("/api/v6/media")
-    def v6_media_scan(request: Request):
+    def _scan_library(u: Dict[str, Any], prof: Dict[str, Any], apply_parental_filter: bool = True) -> Dict[str, Any]:
         _m = _get_main_mod()
-        u = require_user(request)
+        fam_owner = prof.get("family_owner", "")
         can_access = getattr(_m, "can_access_item", lambda usr, it: True)
-        progress_map = STATE.get("v6_media_progress", {}).get(u["username"].lower(), {})
-        all_files = [f for f in STATE.get("files", []) if f.get("type") == "file" and not f.get("trashed") and not f.get("encrypted") and can_access(u, f)]
-        sub_lookup = {}
+        all_files = [
+            f for f in STATE.get("files", [])
+            if f.get("type") == "file" and not f.get("trashed") and not f.get("encrypted") and (bool(fam_owner) or can_access(u, f))
+        ]
+        folder_images, folder_subs, folder_lrc = {}, {}, {}
         for f in all_files:
-            low = f["name"].lower()
-            if low.endswith((".srt", ".vtt")):
-                sub_lookup[(f.get("parent_id") or "", low.rsplit(".", 1)[0])] = f["id"]
-        audios, videos, images = [], [], []
-        for f in all_files:
-            low = f["name"].lower()
-            url = "/api/media/stream/" + f["id"]
-            row = {"id": f["id"], "name": f["name"], "size_bytes": int(f.get("size_bytes", 0)), "url": url, "progress": progress_map.get(f["id"])}
-            if low.endswith((".mp3", ".wav", ".ogg", ".m4a", ".flac")):
-                audios.append(row)
-            elif low.endswith((".mp4", ".webm", ".mov", ".mkv")):
-                sub_id = sub_lookup.get((f.get("parent_id") or "", low.rsplit(".", 1)[0]))
-                if sub_id:
-                    row["subtitle_url"] = "/api/v6/subtitles/" + sub_id + ".vtt"
-                videos.append(row)
-            elif low.endswith((".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg")):
-                images.append(row)
-        return {"ok": True, "audio": audios, "video": videos, "images": images}
+            low, pid = f["name"].lower(), f.get("parent_id") or None
+            if low.endswith(IMG_EXTS):
+                folder_images.setdefault(pid, []).append(f)
+            elif low.endswith(SUB_EXTS):
+                folder_subs.setdefault(pid, []).append(f)
+            elif low.endswith(".lrc"):
+                folder_lrc[(pid, low.rsplit(".", 1)[0])] = f["id"]
 
-    @router.get("/api/v6/subtitles/{file_id}.vtt")
-    def v6_subtitle_vtt(file_id: str, request: Request):
+        scope_key = _profile_scope_key(prof)
+        max_rating = int(prof.get("max_rating", 18))
+        kids_only = bool(prof.get("kids_mode", False))
+        with _get_conn() as conn:
+            meta_map = _load_meta_map(conn)
+            prog_map = _load_progress_map(conn, scope_key)
+
+        movies, series_map, albums_map, tracks_all = [], {}, {}, []
+        for f in all_files:
+            low, pid = f["name"].lower(), f.get("parent_id") or None
+            fpath = _folder_path_str(pid)
+            if low.endswith(VIDEO_EXTS):
+                parsed = parse_video_metadata(f["name"], fpath)
+                v_stem = f["name"].rsplit(".", 1)[0]
+                subs = []
+                for sf in folder_subs.get(pid, []):
+                    if sf["name"].lower().startswith(v_stem.lower()):
+                        code, lbl = detect_sub_lang(sf["name"], v_stem)
+                        subs.append({"id": sf["id"], "name": sf["name"], "lang": code, "label": lbl, "url": "/api/media/subtitles/" + sf["id"] + ".vtt"})
+                prog = prog_map.get(f["id"]) or {}
+                mkey = parsed["media_key"]
+                meta = meta_map.get(mkey, {})
+                default_age = 0 if parsed.get("kids_hint") else 12
+                age_rating = int(meta["age_rating"]) if meta.get("age_rating") is not None else default_age
+                kids_safe = bool(meta.get("kids_safe") or parsed.get("kids_hint"))
+                if apply_parental_filter and (age_rating > max_rating or (kids_only and not kids_safe and age_rating > 6)):
+                    continue
+                stream_url = "/api/media/stream/" + f["id"]
+                if parsed["kind"] == "movie":
+                    movies.append({
+                        "file_id": f["id"], "media_key": mkey, "kind": "movie", "filename": f["name"], "folder": fpath,
+                        "title": meta.get("title") or parsed["title"], "year": meta.get("year") or parsed.get("year"),
+                        "overview": meta.get("overview") or "", "poster_url": meta.get("poster_url") or "",
+                        "backdrop_url": meta.get("backdrop_url") or "", "rating": meta.get("rating") or 0,
+                        "genres": meta.get("genres") or [], "director": meta.get("director") or "",
+                        "cast": meta.get("cast") or [], "trailer_url": meta.get("trailer_url") or "",
+                        "tmdb_id": meta.get("tmdb_id"), "age_rating": age_rating, "kids_safe": kids_safe,
+                        "intro_start": int(meta.get("intro_start") or 0), "intro_end": int(meta.get("intro_end") or 0),
+                        "credits_start": int(meta.get("credits_start") or 0), "badges": parsed["badges"],
+                        "size_bytes": int(f.get("size_bytes", 0)), "stream_url": stream_url,
+                        "subtitles": subs, "progress": prog, "created_at": f.get("created_at") or "",
+                    })
+                else:
+                    sh = series_map.setdefault(mkey, {
+                        "media_key": mkey, "kind": "tv", "title": meta.get("title") or parsed["show_title"],
+                        "year": meta.get("year") or parsed.get("year"), "overview": meta.get("overview") or "",
+                        "poster_url": meta.get("poster_url") or "", "backdrop_url": meta.get("backdrop_url") or "",
+                        "rating": meta.get("rating") or 0, "genres": meta.get("genres") or [],
+                        "director": meta.get("director") or "", "cast": meta.get("cast") or [],
+                        "trailer_url": meta.get("trailer_url") or "", "tmdb_id": meta.get("tmdb_id"),
+                        "age_rating": age_rating, "kids_safe": kids_safe,
+                        "intro_start": int(meta.get("intro_start") or 0), "intro_end": int(meta.get("intro_end") or 0),
+                        "seasons": {}, "episodes_count": 0, "watched_count": 0, "created_at": f.get("created_at") or "",
+                    })
+                    sh["seasons"].setdefault(str(parsed["season"]), []).append({
+                        "file_id": f["id"], "filename": f["name"], "season": parsed["season"], "episode": parsed["episode"],
+                        "title": parsed["title"], "badges": parsed["badges"], "size_bytes": int(f.get("size_bytes", 0)),
+                        "stream_url": stream_url, "subtitles": subs, "progress": prog,
+                        "intro_start": int(meta.get("intro_start") or 0), "intro_end": int(meta.get("intro_end") or 0),
+                        "created_at": f.get("created_at") or "",
+                    })
+                    sh["episodes_count"] += 1
+                    if prog.get("completed"):
+                        sh["watched_count"] += 1
+            elif low.endswith(AUDIO_EXTS):
+                parsed = parse_audio_metadata(f["name"], fpath)
+                lrc_id = folder_lrc.get((pid, low.rsplit(".", 1)[0]))
+                imgs = folder_images.get(pid, [])
+                cover_file = next((im for im in imgs if im["name"].lower().startswith(("cover", "folder", "front", "album"))), imgs[0]) if imgs else None
+                akey = parsed["media_key"]
+                meta = meta_map.get(akey, {})
+                cover_url = meta.get("poster_url") or (("/api/media/stream/" + cover_file["id"]) if cover_file else "")
+                tr_obj = {
+                    "file_id": f["id"], "media_key": akey, "title": parsed["title"], "artist": parsed["artist"],
+                    "album": parsed["album"], "track_no": parsed["track_no"], "codec": parsed["codec"],
+                    "size_bytes": int(f.get("size_bytes", 0)), "stream_url": "/api/media/stream/" + f["id"],
+                    "cover_url": cover_url, "lrc_url": ("/api/media/lyrics/" + lrc_id) if lrc_id else "", "folder": fpath,
+                }
+                tracks_all.append(tr_obj)
+                alb = albums_map.setdefault(akey, {"media_key": akey, "kind": "album", "title": meta.get("title") or parsed["album"], "artist": parsed["artist"], "cover_url": cover_url, "codec": parsed["codec"], "tracks": []})
+                if cover_url and not alb["cover_url"]:
+                    alb["cover_url"] = cover_url
+                alb["tracks"].append(tr_obj)
+
+        series_list = []
+        for sh in series_map.values():
+            new_seasons = {sk: sorted(sh["seasons"][sk], key=lambda e: (e["episode"], e["filename"])) for sk in sorted(sh["seasons"].keys(), key=lambda x: int(x))}
+            sh["seasons"], sh["seasons_count"] = new_seasons, len(new_seasons)
+            series_list.append(sh)
+        albums_list = []
+        for alb in albums_map.values():
+            alb["tracks"].sort(key=lambda t: (t["track_no"] or 999, t["title"]))
+            alb["tracks_count"] = len(alb["tracks"])
+            albums_list.append(alb)
+        movies.sort(key=lambda m: m.get("created_at", ""), reverse=True)
+        series_list.sort(key=lambda s: s.get("title", "").lower())
+        albums_list.sort(key=lambda a: (a.get("artist", "").lower(), a.get("title", "").lower()))
+        return {"movies": movies, "series": series_list, "albums": albums_list, "tracks": tracks_all, "tmdb_configured": bool(_tmdb_key())}
+
+    # ==================== STREAMING (LOCAL + HF CDN + FALLBACK CACHE) ====================
+    @router.api_route("/api/media/stream/{file_id}", methods=["GET", "HEAD"])
+    def media_stream(file_id: str, request: Request):
+        _m = _get_main_mod()
+        u, prof = _require_profile(request)
+        if not prof.get("can_manage_family") and (prof.get("bedtime_locked") or prof.get("limit_reached")):
+            raise HTTPException(status_code=403, detail="Přehrávání uzamčeno rodičovskou kontrolou")
+
+        item = next((f for f in STATE.get("files", []) if f["id"] == file_id and f.get("type") == "file"), None)
+        if not item:
+            raise HTTPException(status_code=404, detail="Médium nenalezeno")
+        fam_owner = prof.get("family_owner", "")
+        can_access = getattr(_m, "can_access_item", lambda usr, it: True)
+        if not fam_owner and not can_access(u, item):
+            raise HTTPException(status_code=403)
+        if item.get("is_delta"):
+            return RedirectResponse(url="/api/delta/stream/" + file_id, status_code=307)
+
+        mime = _guess_video_mime(item.get("name", ""), item.get("mime") or "")
+        range_hdr = request.headers.get("Range")
+
+        lp = item.get("local_path")
+        if lp and os.path.exists(lp):
+            return _stream_local_file_fast(lp, mime, range_hdr)
+
+        hf_token = getattr(_m, "HF_TOKEN", os.getenv("HF_TOKEN", "")).strip()
+        hf_type = getattr(_m, "HF_REPO_TYPE", os.getenv("HF_REPO_TYPE", "dataset")).strip()
+        for repo_try, path_try in ((item.get("hf_repo"), item.get("hf_path")), (item.get("mirror_repo"), item.get("mirror_path"))):
+            if repo_try and path_try:
+                resp = _stream_hf_fast(repo_try, path_try, hf_type, hf_token, mime, range_hdr)
+                if resp is not None:
+                    return resp
+
+        hf_dl = getattr(_m, "hf_hub_download", None)
+        if hf_dl and item.get("hf_repo") and item.get("hf_path"):
+            try:
+                cached = hf_dl(repo_id=item["hf_repo"], filename=item["hf_path"], repo_type=hf_type, token=hf_token or None)
+                if cached and os.path.exists(cached):
+                    return _stream_local_file_fast(cached, mime, range_hdr)
+            except Exception:
+                pass
+
+        if "inline_content" in item and item["inline_content"] is not None:
+            return Response(content=item["inline_content"].encode("utf-8"), media_type=mime)
+        raise HTTPException(status_code=404, detail="Stream není dostupný")
+
+    @router.get("/api/media/subtitles/{file_id}.vtt")
+    def media_subtitle_vtt(file_id: str, request: Request, offset: float = 0.0):
         require_user(request)
         item = next((f for f in STATE.get("files", []) if f["id"] == file_id and f.get("type") == "file"), None)
         if not item:
             raise HTTPException(status_code=404)
-        return Response(content=_srt_to_vtt(_read_item_bytes(item).decode("utf-8", errors="ignore")), media_type="text/vtt; charset=utf-8")
+        return Response(content=convert_to_vtt(_read_item_bytes(item), offset_sec=offset), media_type="text/vtt; charset=utf-8")
 
-    @router.post("/api/v6/media/progress")
-    async def v6_media_progress(request: Request):
-        u = require_user(request)
-        body = await request.json()
-        fid = str(body.get("id") or "").strip()
-        if not fid:
-            raise HTTPException(status_code=400)
-        with STATE_LOCK:
-            STATE.setdefault("v6_media_progress", {}).setdefault(u["username"].lower(), {})[fid] = {
-                "position": round(float(body.get("position") or 0), 1),
-                "duration": round(float(body.get("duration") or 0), 1),
-                "updated_at": now_iso(),
-            }
-        save_state(STATE, sync_hf=False)
-        return {"ok": True}
-
-    # ==================== VFS AKCE & STREAMOVANÝ ZIP ====================
-    @router.post("/api/v6/vfs/action")
-    async def v6_vfs_action(request: Request):
-        u = require_user(request)
-        body = await request.json()
-        op = str(body.get("op") or "").strip().lower()
-        fid = str(body.get("id") or "").strip()
-        item = next((f for f in STATE.get("files", []) if f["id"] == fid), None)
-        if not item:
-            raise HTTPException(status_code=404, detail="Položka nenalezena")
-        if op == "rename":
-            new_name = str(body.get("name") or "").strip()
-            if not new_name:
-                raise HTTPException(status_code=400)
-            with STATE_LOCK:
-                item["name"], item["updated_at"] = os.path.basename(new_name), now_iso()
-        elif op == "move":
-            target_pid = body.get("target_parent_id") or None
-            if target_pid == fid:
-                raise HTTPException(status_code=400)
-            with STATE_LOCK:
-                item["parent_id"], item["updated_at"] = target_pid, now_iso()
-        elif op == "copy":
-            if item.get("type") != "file":
-                raise HTTPException(status_code=400)
-            clone = dict(item)
-            clone["id"] = "file_" + uuid.uuid4().hex[:8]
-            clone["name"] = str(body.get("name") or ("Kopie - " + item["name"]))
-            clone["parent_id"] = body.get("target_parent_id") if "target_parent_id" in body else item.get("parent_id")
-            clone["share_token"] = uuid.uuid4().hex[:10]
-            clone["created_at"] = clone["updated_at"] = now_iso()
-            with STATE_LOCK:
-                STATE["files"].append(clone)
-        elif op == "restore":
-            with STATE_LOCK:
-                item["trashed"], item["updated_at"] = False, now_iso()
-        else:
-            raise HTTPException(status_code=400)
-        save_state(STATE, sync_hf=True)
-        add_audit(u["username"], "VFS_" + op.upper(), "INFO", item["name"])
-        return {"ok": True}
-
-    @router.get("/api/v6/vfs/zip")
-    def v6_vfs_zip(request: Request, folder_id: Optional[str] = None, ids: Optional[str] = None):
+    @router.post("/api/media/subtitles/upload")
+    async def media_subtitle_upload(request: Request, video_file_id: str = Form(...), lang: str = Form("cs"), file: UploadFile = File(...)):
         _m = _get_main_mod()
-        u = require_user(request)
-        can_access = getattr(_m, "can_access_item", lambda usr, it: True)
-        all_items = [f for f in STATE.get("files", []) if not f.get("trashed") and can_access(u, f)]
-        by_id = {f["id"]: f for f in all_items}
-        entries: List[tuple] = []
-
-        def _collect(item_id: str, prefix: str = ""):
-            it = by_id.get(item_id)
-            if not it:
-                return
-            if it["type"] == "file":
-                if not it.get("encrypted"):
-                    entries.append((prefix + it["name"], it))
-            else:
-                for ch in all_items:
-                    if (ch.get("parent_id") or None) == item_id:
-                        _collect(ch["id"], prefix + it["name"] + "/")
-
-        if ids:
-            for iid in [x.strip() for x in ids.split(",") if x.strip()]:
-                _collect(iid, "")
-            zip_name = "vaultgrid_export.zip"
-        elif folder_id and folder_id in by_id:
-            _collect(folder_id, "")
-            zip_name = by_id[folder_id]["name"] + ".zip"
-        else:
-            for it in all_items:
-                if (it.get("parent_id") or None) is None:
-                    _collect(it["id"], "")
-            zip_name = "vaultdrive_root.zip"
-
-        spool = tempfile.SpooledTemporaryFile(max_size=32 * 1024 * 1024)
-        with zipfile.ZipFile(spool, "w", compression=zipfile.ZIP_DEFLATED) as zf:
-            for arc_path, f_item in entries[:250]:
-                try:
-                    zf.writestr(arc_path, _read_item_bytes(f_item))
-                except Exception:
-                    continue
-        spool.seek(0)
-
-        def _iter():
-            try:
-                while True:
-                    chunk = spool.read(65536)
-                    if not chunk:
-                        break
-                    yield chunk
-            finally:
-                spool.close()
-
-        safe_zip = re.sub(r"[^a-zA-Z0-9._-]", "_", zip_name)
-        return StreamingResponse(_iter(), media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="' + safe_zip + '"'})
-
-    # ==================== TRVALÉ SDÍLECÍ ODKAZY (SQLITE + /s/ + /share/) ====================
-    @router.get("/api/v6/share/list")
-    def v6_share_list(request: Request):
-        u = require_user(request)
-        with _get_conn() as conn:
-            rows = conn.execute("SELECT slug, file_id, owner, expires_at, max_downloads, downloads, created_at FROM v6_shares ORDER BY created_at DESC LIMIT 100").fetchall()
-        out = [dict(r) for r in rows if _can_see(u, r["owner"])]
-        return {"ok": True, "shares": out}
-
-    @router.delete("/api/v6/share/{slug}")
-    def v6_share_revoke(slug: str, request: Request):
-        u = require_user(request)
-        with _get_conn() as conn:
-            row = conn.execute("SELECT owner FROM v6_shares WHERE lower(slug)=?", (slug.lower(),)).fetchone()
-            if row and not _can_see(u, row["owner"]):
-                raise HTTPException(status_code=403)
-            conn.execute("DELETE FROM v6_shares WHERE lower(slug)=?", (slug.lower(),))
-            conn.commit()
-        STATE.get("v6_shares", {}).pop(slug.lower(), None)
-        save_state(STATE, sync_hf=True)
-        return {"ok": True}
-
-    @router.post("/api/v6/share/create")
-    async def v6_share_create(request: Request):
-        u = require_user(request)
-        body = await request.json()
-        fid = str(body.get("file_id") or "").strip()
-        item = next((f for f in STATE.get("files", []) if f["id"] == fid and f.get("type") == "file"), None)
-        if not item:
-            raise HTTPException(status_code=404, detail="Soubor nenalezen")
-        hours = int(body.get("hours") or 0)
-        max_dl = int(body.get("max_downloads") or 0)
-        password = str(body.get("password") or "").strip()
-        slug = secrets.token_urlsafe(6).replace("-", "").replace("_", "")[:8].lower()
-        exp_iso = (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat() if hours > 0 else ""
-        pw_hash = hashlib.sha256(password.encode("utf-8")).hexdigest() if password else ""
-        created = now_iso()
-
-        with _get_conn() as conn:
-            conn.execute(
-                "INSERT INTO v6_shares (slug, file_id, owner, password_hash, expires_at, max_downloads, downloads, created_at) VALUES (?,?,?,?,?,?,?,?)",
-                (slug, fid, u["username"], pw_hash, exp_iso, max_dl, 0, created),
-            )
-            conn.commit()
-        with STATE_LOCK:
-            STATE.setdefault("v6_shares", {})[slug] = {
-                "slug": slug, "file_id": fid, "owner": u["username"],
-                "password_hash": pw_hash, "expires_at": exp_iso, "max_downloads": max_dl, "downloads": 0, "created_at": created,
-            }
-        save_state(STATE, sync_hf=True)
-        add_audit(u["username"], "SHARE_CREATE", "INFO", "Sdílený odkaz /s/" + slug + " (" + item["name"] + ")")
-        return {"ok": True, "slug": slug, "url": "/s/" + slug}
-
-    @router.get("/s/{slug}", response_class=HTMLResponse)
-    @router.get("/share/{slug}", response_class=HTMLResponse)
-    def v6_share_page(slug: str):
-        sh = _find_share(slug)
-        if not sh or _is_expired(sh.get("expires_at", "")):
-            return HTMLResponse("<body style='background:#05070C;color:#f8fafc;font-family:Inter,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;'><h2>Odkaz vypršel nebo neexistuje</h2></body>", status_code=404)
-        if int(sh.get("max_downloads") or 0) > 0 and int(sh.get("downloads") or 0) >= int(sh["max_downloads"]):
-            return HTMLResponse("<body style='background:#05070C;color:#f8fafc;font-family:Inter,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;'><h2>Limit stažení byl vyčerpán</h2></body>", status_code=410)
-        item = next((f for f in STATE.get("files", []) if f["id"] == sh["file_id"] and not f.get("trashed")), None)
-        if not item:
-            return HTMLResponse("<body style='background:#05070C;color:#f8fafc;font-family:Inter,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;'><h2>Soubor již neexistuje</h2></body>", status_code=404)
-        need_pw = bool(sh.get("password_hash"))
-        rem = (str(int(sh["max_downloads"]) - int(sh["downloads"])) + "× zbývá") if int(sh.get("max_downloads") or 0) > 0 else "Neomezeně"
-        size_mb = round(int(item.get("size_bytes", 0)) / (1024 * 1024), 2)
-        pw_inp = '<input class="inp" type="password" name="password" placeholder="Zadej heslo pro stažení" required>' if need_pw else ""
-        return HTMLResponse(
-            '<!DOCTYPE html><html lang="cs"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>' + html.escape(item["name"]) + ' — VaultGrid Share</title>'
-            '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#05070C;color:#f8fafc;font-family:Inter,system-ui,sans-serif;}'
-            '.card{width:min(420px,92vw);padding:28px;border-radius:20px;background:#0d121e;border:1px solid rgba(255,255,255,0.12);}'
-            '.inp{width:100%;box-sizing:border-box;padding:11px;border-radius:10px;background:#03050a;border:1px solid rgba(255,255,255,0.16);color:#fff;margin:10px 0;}'
-            '.btn{width:100%;padding:12px;border-radius:10px;border:none;background:linear-gradient(135deg,#38BDF8,#6366F1);color:#fff;font-weight:800;cursor:pointer;font-size:14px;}</style></head>'
-            '<body><div class="card"><div style="font-size:11px;font-weight:800;color:#38BDF8;">VAULTGRID SECURE SHARE</div>'
-            '<h2 style="margin:8px 0 4px;word-break:break-word;">' + html.escape(item["name"]) + '</h2>'
-            '<div style="font-size:12.5px;color:#94A3B8;margin-bottom:18px;">Velikost: ' + str(size_mb) + ' MB • Stažení: ' + html.escape(rem) + '</div>'
-            '<form method="POST" action="/s/' + html.escape(sh["slug"]) + '/download">' + pw_inp + '<button class="btn" type="submit">Stáhnout soubor</button></form></div></body></html>'
-        )
-
-    @router.post("/s/{slug}/download")
-    @router.post("/share/{slug}/download")
-    async def v6_share_download(slug: str, password: str = Form("")):
-        sh = _find_share(slug)
-        if not sh or _is_expired(sh.get("expires_at", "")):
-            raise HTTPException(status_code=404, detail="Odkaz vypršel")
-        if int(sh.get("max_downloads") or 0) > 0 and int(sh.get("downloads") or 0) >= int(sh["max_downloads"]):
-            raise HTTPException(status_code=410, detail="Limit stažení vyčerpán")
-        if sh.get("password_hash") and hashlib.sha256(password.strip().encode("utf-8")).hexdigest() != sh["password_hash"]:
-            raise HTTPException(status_code=403, detail="Chybné heslo")
-        item = next((f for f in STATE.get("files", []) if f["id"] == sh["file_id"] and not f.get("trashed")), None)
-        if not item:
-            raise HTTPException(status_code=404, detail="Soubor nenalezen")
-        with _get_conn() as conn:
-            conn.execute("UPDATE v6_shares SET downloads = downloads + 1 WHERE lower(slug)=?", (sh["slug"].lower(),))
-            conn.commit()
-        if sh["slug"].lower() in STATE.get("v6_shares", {}):
-            STATE["v6_shares"][sh["slug"].lower()]["downloads"] = int(STATE["v6_shares"][sh["slug"].lower()].get("downloads", 0)) + 1
-        return _stream_item_response(item, as_attachment=True)
-
-    # ==================== TRVALÉ VAULTDROP UPLOAD PORTÁLY (SQLITE) ====================
-    @router.get("/api/v6/dropzone/list")
-    def v6_dropzone_list(request: Request):
-        u = require_user(request)
-        with _get_conn() as conn:
-            rows = conn.execute("SELECT id, slug, title, folder_id, owner, has_pin, uploads_count, expires_at, created_at FROM v6_dropzones ORDER BY created_at DESC LIMIT 50").fetchall()
-        return {"ok": True, "dropzones": [dict(r) for r in rows if _can_see(u, r["owner"])]}
-
-    @router.post("/api/v6/dropzone/create")
-    async def v6_dropzone_create(request: Request):
-        u = require_user(request)
-        body = await request.json()
-        title = str(body.get("title") or "Příjem souborů").strip()[:80]
-        folder_id = str(body.get("folder_id") or "")
-        pin = str(body.get("pin") or "").strip()
-        hours = int(body.get("hours") or 168)
-        slug = secrets.token_urlsafe(5).replace("-", "").replace("_", "")[:7].lower()
-        pin_hash = hashlib.sha256(pin.encode("utf-8")).hexdigest() if pin else ""
-        exp = (datetime.now(timezone.utc) + timedelta(hours=hours)).isoformat() if hours > 0 else ""
-        dz_id = "dz_" + uuid.uuid4().hex[:8]
-        created = now_iso()
-        with _get_conn() as conn:
-            conn.execute(
-                "INSERT INTO v6_dropzones (id, slug, title, folder_id, owner, pin_hash, has_pin, uploads_count, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?)",
-                (dz_id, slug, title, folder_id, u["username"], pin_hash, 1 if pin else 0, 0, exp, created),
-            )
-            conn.commit()
-        add_audit(u["username"], "DROPZONE_CREATE", "INFO", "Vytvořen VaultDrop /drop/" + slug)
-        return {"ok": True, "url": "/drop/" + slug, "dropzone": {"id": dz_id, "slug": slug, "title": title, "has_pin": bool(pin), "uploads_count": 0}}
-
-    @router.delete("/api/v6/dropzone/{dz_id}")
-    def v6_dropzone_del(dz_id: str, request: Request):
-        u = require_user(request)
-        with _get_conn() as conn:
-            row = conn.execute("SELECT owner FROM v6_dropzones WHERE id=?", (dz_id,)).fetchone()
-            if row and not _can_see(u, row["owner"]):
-                raise HTTPException(status_code=403)
-            conn.execute("DELETE FROM v6_dropzones WHERE id=?", (dz_id,))
-            conn.commit()
-        return {"ok": True}
-
-    @router.get("/drop/{slug}", response_class=HTMLResponse)
-    def v6_dropzone_page(slug: str):
-        with _get_conn() as conn:
-            row = conn.execute("SELECT * FROM v6_dropzones WHERE lower(slug)=?", (slug.lower(),)).fetchone()
-        dz = dict(row) if row else None
-        if not dz or _is_expired(dz.get("expires_at", "")):
-            return HTMLResponse("<body style='background:#05070C;color:#f8fafc;font-family:Inter,sans-serif;display:grid;place-items:center;min-height:100vh;margin:0;'><h2>Upload portál neexistuje nebo vypršel</h2></body>", status_code=404)
-        pin_html = '<input class="inp" id="dz-pin" type="password" placeholder="PIN / Heslo pro nahrání">' if dz.get("has_pin") else ""
-        esc_slug = html.escape(dz["slug"])
-        return HTMLResponse(
-            '<!DOCTYPE html><html lang="cs"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-            '<title>' + html.escape(dz["title"]) + ' — VaultDrop</title>'
-            '<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#05070C;color:#f8fafc;font-family:Inter,system-ui,sans-serif;}'
-            '.card{width:min(480px,92vw);padding:28px;border-radius:22px;background:#0d121e;border:1px solid rgba(255,255,255,0.12);}'
-            '.drop{border:2px dashed rgba(56,189,248,0.4);border-radius:16px;padding:28px 16px;text-align:center;margin:14px 0;cursor:pointer;background:rgba(56,189,248,0.04);}'
-            '.inp{width:100%;box-sizing:border-box;padding:11px;border-radius:10px;background:#03050a;border:1px solid rgba(255,255,255,0.16);color:#fff;margin-bottom:10px;}'
-            '.btn{width:100%;padding:12px;border-radius:10px;border:none;background:linear-gradient(135deg,#22C55E,#10B981);color:#031108;font-weight:800;cursor:pointer;font-size:14px;}</style></head>'
-            '<body><div class="card"><div style="font-size:11px;font-weight:800;color:#38BDF8;">VAULTDROP SECURE PORTAL</div>'
-            '<h2 style="margin:8px 0 4px;">' + html.escape(dz["title"]) + '</h2>'
-            '<div style="font-size:12.5px;color:#94A3B8;">Příjemce: ' + html.escape(dz["owner"]) + '</div>'
-            '<div class="drop" onclick="document.getElementById(\'dz-f\').click()"><strong id="dz-lbl">Klikni nebo přetáhni soubory</strong><input id="dz-f" type="file" multiple style="display:none" onchange="document.getElementById(\'dz-lbl\').textContent=this.files.length+\' souborů vybráno\'"></div>'
-            + pin_html + '<button class="btn" onclick="up()">Nahrát soubory</button><div id="dz-st" style="margin-top:12px;font-size:12.5px;color:#94A3B8;"></div>'
-            '<script>async function up(){const files=document.getElementById("dz-f").files;if(!files.length)return alert("Vyber soubory");const pin=document.getElementById("dz-pin")?document.getElementById("dz-pin").value:"";const st=document.getElementById("dz-st");for(const f of files){st.textContent="Nahrávám "+f.name+"...";const fd=new FormData();fd.append("file",f);fd.append("pin",pin);const r=await fetch("/drop/' + esc_slug + '/upload",{method:"POST",body:fd});if(!r.ok){st.style.color="#EF4444";st.textContent="Chyba: "+await r.text();return;}}st.style.color="#22C55E";st.textContent="Hotovo! Doručeno.";}</script></div></body></html>'
-        )
-
-    @router.post("/drop/{slug}/upload")
-    async def v6_dropzone_upload(slug: str, file: UploadFile = File(...), pin: str = Form("")):
-        _m = _get_main_mod()
-        with _get_conn() as conn:
-            row = conn.execute("SELECT * FROM v6_dropzones WHERE lower(slug)=?", (slug.lower(),)).fetchone()
-        dz = dict(row) if row else None
-        if not dz or _is_expired(dz.get("expires_at", "")):
-            raise HTTPException(status_code=404, detail="Portál vypršel")
-        if dz.get("pin_hash") and hashlib.sha256(pin.strip().encode("utf-8")).hexdigest() != dz["pin_hash"]:
-            raise HTTPException(status_code=403, detail="Neplatný PIN")
-
+        u, _ = _require_media_admin(request)
+        vid = next((f for f in STATE.get("files", []) if f["id"] == video_file_id and f.get("type") == "file"), None)
+        if not vid:
+            raise HTTPException(status_code=404, detail="Video nenalezeno")
         raw = await file.read()
-        safe_name = os.path.basename(file.filename or "drop_file.bin")
+        ext = "vtt" if (file.filename or "").lower().endswith(".vtt") else "srt"
+        clean_lang = re.sub(r"[^a-z]", "", (lang or "cs").lower())[:4] or "cs"
+        sub_name = vid["name"].rsplit(".", 1)[0] + "." + clean_lang + "." + ext
         fid = "file_" + uuid.uuid4().hex[:8]
         blob_dir = getattr(_m, "LOCAL_BLOB_DIR", "/tmp")
         os.makedirs(blob_dir, exist_ok=True)
-        local_path = os.path.join(blob_dir, fid + "_" + safe_name)
+        local_path = os.path.join(blob_dir, fid + "_" + sub_name)
         with open(local_path, "wb") as fp:
             fp.write(raw)
-
-        upload_raid = ctx.get("_upload_blob_with_raid1")
-        is_raid = ctx.get("is_folder_raid1")
-        dest_pid = dz.get("folder_id") or None
-        hf_info = upload_raid(local_path, fid, safe_name, raid1=is_raid(dest_pid) if is_raid else False) if upload_raid else {}
-        item = {
-            "id": fid, "name": safe_name, "type": "file",
-            "mime": file.content_type or mimetypes.guess_type(safe_name)[0] or "application/octet-stream",
-            "parent_id": dest_pid, "slug": re.sub(r"[^a-z0-9-]", "-", safe_name.lower().rsplit(".", 1)[0]).strip("-"),
-            "locked": False, "encrypted": False, "trashed": False, "acl": "private",
-            "allowed_users": [dz["owner"]], "tags": ["vaultdrop"], "share_token": uuid.uuid4().hex[:10],
-            "size_bytes": len(raw), "hf_repo": hf_info.get("hf_repo", ""), "hf_path": hf_info.get("hf_path", ""),
-            "local_path": local_path, "versions": [], "created_at": now_iso(), "updated_at": now_iso(),
-        }
+        upload_raid, is_raid, pid = ctx.get("_upload_blob_with_raid1"), ctx.get("is_folder_raid1"), vid.get("parent_id")
+        hf_info = upload_raid(local_path, fid, sub_name, raid1=is_raid(pid) if is_raid else False) if upload_raid else {}
         with STATE_LOCK:
-            STATE["files"].append(item)
+            STATE["files"].append({
+                "id": fid, "name": sub_name, "type": "file", "mime": "text/vtt" if ext == "vtt" else "application/x-subrip",
+                "parent_id": pid, "slug": _slugify(sub_name), "locked": False, "encrypted": False, "trashed": False,
+                "acl": vid.get("acl", "private"), "allowed_users": list(vid.get("allowed_users", [])),
+                "tags": ["subtitles"], "share_token": uuid.uuid4().hex[:10], "size_bytes": len(raw),
+                "hf_repo": hf_info.get("hf_repo", ""), "hf_path": hf_info.get("hf_path", ""),
+                "local_path": local_path, "versions": [], "created_at": now_iso(), "updated_at": now_iso(),
+            })
+        save_state(STATE, sync_hf=True)
+        add_audit(u["username"], "MEDIA_SUB_UPLOAD", "INFO", "Nahrány titulky: " + sub_name)
+        return {"ok": True, "id": fid, "name": sub_name, "url": "/api/media/subtitles/" + fid + ".vtt"}
+
+    @router.get("/api/media/lyrics/{file_id}")
+    def media_lyrics(file_id: str, request: Request):
+        require_user(request)
+        item = next((f for f in STATE.get("files", []) if f["id"] == file_id and f.get("type") == "file"), None)
+        if not item:
+            raise HTTPException(status_code=404)
+        text = _decode_subtitle_bytes(_read_item_bytes(item))
+        lines = []
+        for raw_line in text.splitlines():
+            m = re.match(r"^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\]\s*(.*)$", raw_line.strip())
+            if m:
+                lines.append({"time": round(int(m.group(1)) * 60 + int(m.group(2)) + int(m.group(3) or 0) / 100.0, 2), "text": m.group(4)})
+        return {"ok": True, "raw": text, "lines": lines}
+
+    @router.get("/api/media/home")
+    def media_home(request: Request):
+        u, prof = _require_profile(request)
+        lib = _scan_library(u, prof, apply_parental_filter=True)
+        movies, series, albums = lib["movies"], lib["series"], lib["albums"]
+        continue_watching, up_next = [], []
+        for m in movies:
+            p = m.get("progress") or {}
+            if p.get("position_sec", 0) > 5 and not p.get("completed"):
+                continue_watching.append({
+                    "kind": "movie", "media_key": m["media_key"], "file_id": m["file_id"],
+                    "title": m["title"], "subtitle": str(m.get("year") or "Film"),
+                    "poster_url": m.get("poster_url") or "", "backdrop_url": m.get("backdrop_url") or "",
+                    "progress": p, "updated_at": p.get("updated_at") or "",
+                })
+        for sh in series:
+            all_eps = [ep for sk in sorted(sh["seasons"].keys(), key=lambda x: int(x)) for ep in sh["seasons"][sk]]
+            if not all_eps:
+                continue
+            in_prog = [e for e in all_eps if (e.get("progress") or {}).get("position_sec", 0) > 5 and not (e.get("progress") or {}).get("completed")]
+            if in_prog:
+                ep = in_prog[-1]
+                continue_watching.append({
+                    "kind": "episode", "media_key": sh["media_key"], "file_id": ep["file_id"],
+                    "title": sh["title"], "subtitle": ("S%02dE%02d • " % (ep["season"], ep["episode"])) + ep["title"],
+                    "poster_url": sh.get("poster_url") or "", "backdrop_url": sh.get("backdrop_url") or "",
+                    "progress": ep["progress"], "updated_at": ep["progress"].get("updated_at") or "",
+                })
+            elif any((e.get("progress") or {}).get("completed") for e in all_eps):
+                nxt = next((e for e in all_eps if not (e.get("progress") or {}).get("completed")), None)
+                if nxt:
+                    up_next.append({
+                        "kind": "episode", "media_key": sh["media_key"], "file_id": nxt["file_id"],
+                        "title": sh["title"], "subtitle": ("Další: S%02dE%02d • " % (nxt["season"], nxt["episode"])) + nxt["title"],
+                        "poster_url": sh.get("poster_url") or "", "backdrop_url": sh.get("backdrop_url") or "",
+                    })
+        continue_watching.sort(key=lambda x: x.get("updated_at", ""), reverse=True)
+        hero = continue_watching[0] if continue_watching else None
+        if not hero and movies:
+            m0 = movies[0]
+            hero = {"kind": "movie", "media_key": m0["media_key"], "file_id": m0["file_id"], "title": m0["title"], "subtitle": m0.get("overview") or (str(m0.get("year") or "") + " • " + " ".join(m0.get("badges") or [])), "poster_url": m0.get("poster_url") or "", "backdrop_url": m0.get("backdrop_url") or "", "rating": m0.get("rating") or 0}
+        elif not hero and series:
+            s0 = series[0]
+            ep0 = next((eps[0] for eps in s0["seasons"].values() if eps), None)
+            hero = {"kind": "tv", "media_key": s0["media_key"], "file_id": ep0["file_id"] if ep0 else "", "title": s0["title"], "subtitle": s0.get("overview") or (str(s0["seasons_count"]) + " řad • " + str(s0["episodes_count"]) + " epizod"), "poster_url": s0.get("poster_url") or "", "backdrop_url": s0.get("backdrop_url") or "", "rating": s0.get("rating") or 0}
         with _get_conn() as conn:
-            conn.execute("UPDATE v6_dropzones SET uploads_count = uploads_count + 1 WHERE id=?", (dz["id"],))
-            conn.commit()
-        idx_fn = ctx.get("index_item_for_ai")
-        if idx_fn:
-            idx_fn(item, raw)
-        save_state(STATE, sync_hf=True)
-        add_audit("drop:" + slug, "VAULTDROP_UPLOAD", "INFO", "Doručen soubor " + safe_name)
-        return {"ok": True, "id": fid, "name": safe_name}
+            cols = [dict(r) for r in conn.execute("SELECT * FROM media_collections WHERE owner=? ORDER BY created_at DESC", (_profile_scope_key(prof),)).fetchall()]
+            for c in cols:
+                c["items"] = json.loads(c.get("items_json") or "[]")
+        return {"ok": True, "active_profile": prof, "hero": hero, "continue_watching": continue_watching[:12], "up_next": up_next[:12], "recent_movies": movies[:18], "recent_series": series[:18], "recent_albums": albums[:18], "collections": cols, "tmdb_configured": lib["tmdb_configured"], "stats": {"movies": len(movies), "series": len(series), "episodes": sum(s["episodes_count"] for s in series), "albums": len(albums), "tracks": len(lib["tracks"])}}
 
-    # ==================== NETLAB (SSL/HTTP/DNS) & WEBHOOK & PRAVIDLA ====================
-    @router.post("/api/v6/netlab/probe")
-    async def v6_netlab_probe(request: Request):
-        require_user(request)
-        raw_url = str((await request.json()).get("url") or "").strip()
-        if not raw_url.startswith(("http://", "https://")):
-            raw_url = "https://" + raw_url
-        parsed = urllib.parse.urlparse(raw_url)
-        host = parsed.hostname
-        if not host:
-            raise HTTPException(status_code=400, detail="Neplatná doména")
-        if not _is_public_host(host):
-            raise HTTPException(status_code=403, detail="Interní adresa zakázána (SSRF ochrana)")
-        port = parsed.port or (443 if parsed.scheme == "https" else 80)
-        resolved_ips = sorted({info[4][0] for info in socket.getaddrinfo(host, port)})
-        ssl_info: Dict[str, Any] = {"enabled": parsed.scheme == "https"}
-        if parsed.scheme == "https":
-            try:
-                s_ctx = ssl.create_default_context()
-                with socket.create_connection((host, port), timeout=5) as sock:
-                    with s_ctx.wrap_socket(sock, server_hostname=host) as ssock:
-                        cert = ssock.getpeercert()
-                        na = cert.get("notAfter", "")
-                        dl = (datetime.strptime(na, "%b %d %H:%M:%S %Y %Z").replace(tzinfo=timezone.utc) - datetime.now(timezone.utc)).days if na else None
-                        iss = dict(x[0] for x in cert.get("issuer", ()))
-                        ssl_info = {"enabled": True, "valid": True, "issuer": iss.get("organizationName") or iss.get("commonName") or "OK", "expires": na, "days_left": dl, "protocol": ssock.version()}
-            except Exception as exc:
-                ssl_info = {"enabled": True, "valid": False, "error": str(exc)[:160]}
-        t0 = time.perf_counter()
-        try:
-            with urllib.request.urlopen(urllib.request.Request(raw_url, headers={"User-Agent": "VaultGrid-NetLab/1.0"}), timeout=6) as resp:
-                http_info = {"status": resp.status, "latency_ms": round((time.perf_counter() - t0) * 1000, 1)}
-        except urllib.error.HTTPError as herr:
-            http_info = {"status": herr.code, "latency_ms": round((time.perf_counter() - t0) * 1000, 1), "error": str(herr.reason)}
-        except Exception as exc:
-            http_info = {"status": 0, "latency_ms": round((time.perf_counter() - t0) * 1000, 1), "error": str(exc)[:160]}
-        return {"ok": True, "host": host, "ips": resolved_ips, "ssl": ssl_info, "http": http_info}
+    @router.get("/api/media/library")
+    def media_library(request: Request):
+        u, prof = _require_profile(request)
+        lib = _scan_library(u, prof, apply_parental_filter=True)
+        with _get_conn() as conn:
+            cols = [dict(r) for r in conn.execute("SELECT * FROM media_collections WHERE owner=? ORDER BY created_at DESC", (_profile_scope_key(prof),)).fetchall()]
+            for c in cols:
+                c["items"] = json.loads(c.get("items_json") or "[]")
+        lib["collections"], lib["active_profile"] = cols, prof
+        return {"ok": True, **lib}
 
-    @router.post("/api/v6/webhook/create")
-    def v6_webhook_create(request: Request):
-        u = require_user(request)
-        wid = secrets.token_hex(5)
-        with STATE_LOCK:
-            STATE.setdefault("v6_webhooks", {})[wid] = {"owner": u["username"], "events": []}
-        return {"ok": True, "hook_id": wid, "url": "/wh/" + wid}
-
-    @router.api_route("/wh/{hook_id}", methods=["GET", "POST", "PUT", "DELETE", "PATCH"])
-    async def v6_webhook_catch(hook_id: str, request: Request):
-        box = STATE.get("v6_webhooks", {}).get(hook_id)
-        if box is None:
-            raise HTTPException(status_code=404)
-        ev = {"id": uuid.uuid4().hex[:6], "method": request.method, "ip": request.client.host if request.client else "", "query": dict(request.query_params), "body": (await request.body()).decode("utf-8", errors="ignore")[:8000], "at": now_iso()}
-        with STATE_LOCK:
-            box["events"].insert(0, ev)
-            box["events"] = box["events"][:30]
-        return {"ok": True, "captured": ev["id"]}
-
-    @router.get("/api/v6/webhook/{hook_id}")
-    def v6_webhook_read(hook_id: str, request: Request):
-        require_user(request)
-        box = STATE.get("v6_webhooks", {}).get(hook_id)
-        if box is None:
-            raise HTTPException(status_code=404)
-        return {"ok": True, "events": box.get("events", [])}
-
-    @router.get("/api/v6/rules")
-    def v6_rules_list(request: Request):
-        require_user(request)
-        return {"ok": True, "rules": STATE.get("vault_rules", [])}
-
-    @router.post("/api/v6/rules")
-    async def v6_rules_add(request: Request):
-        u = require_user(request)
+    @router.post("/api/media/progress")
+    async def media_save_progress(request: Request):
+        _, prof = _require_profile(request)
         body = await request.json()
-        ext = str(body.get("ext") or "").strip().lower().lstrip(".")
-        dest = str(body.get("dest_folder") or "").strip()
-        tag = str(body.get("add_tag") or "").strip().lstrip("#").lower()
-        if not (ext or dest or tag):
+        fid = str(body.get("file_id") or "").strip()
+        pos, dur = max(0.0, float(body.get("position") or 0.0)), max(0.0, float(body.get("duration") or 0.0))
+        completed = 1 if (body.get("completed") or (dur > 30 and pos / dur >= 0.90)) else 0
+        if not fid:
             raise HTTPException(status_code=400)
-        rec = {"id": "rule_" + uuid.uuid4().hex[:6], "ext": ext, "src_folder": str(body.get("src_folder") or "").strip(), "dest_folder": dest, "add_tag": tag, "created_at": now_iso()}
-        with STATE_LOCK:
-            STATE.setdefault("vault_rules", []).append(rec)
-        save_state(STATE, sync_hf=True)
-        return {"ok": True, "rule": rec}
+        with _get_conn() as conn:
+            conn.execute("INSERT INTO media_progress (username, file_id, position_sec, duration_sec, completed, updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(username, file_id) DO UPDATE SET position_sec=excluded.position_sec, duration_sec=excluded.duration_sec, completed=excluded.completed, updated_at=excluded.updated_at", (_profile_scope_key(prof), fid, round(pos, 1), round(dur, 1), completed, now_iso()))
+            conn.commit()
+        return {"ok": True, "completed": bool(completed)}
 
-    @router.delete("/api/v6/rules/{rid}")
-    def v6_rules_del(rid: str, request: Request):
-        require_user(request)
-        with STATE_LOCK:
-            STATE["vault_rules"] = [r for r in STATE.get("vault_rules", []) if r.get("id") != rid]
-        save_state(STATE, sync_hf=True)
+    @router.post("/api/media/watched")
+    async def media_toggle_watched(request: Request):
+        _, prof = _require_profile(request)
+        body = await request.json()
+        file_ids = body.get("file_ids") or ([body.get("file_id")] if body.get("file_id") else [])
+        watched = 1 if body.get("watched", True) else 0
+        with _get_conn() as conn:
+            for fid in file_ids:
+                if fid:
+                    conn.execute("INSERT INTO media_progress (username, file_id, position_sec, duration_sec, completed, updated_at) VALUES (?,?,?,?,?,?) ON CONFLICT(username, file_id) DO UPDATE SET completed=excluded.completed, position_sec=CASE WHEN excluded.completed=0 THEN 0 ELSE position_sec END, updated_at=excluded.updated_at", (_profile_scope_key(prof), str(fid), 0, 0, watched, now_iso()))
+            conn.commit()
         return {"ok": True}
 
-    @router.post("/api/v6/rules/run")
-    def v6_rules_run(request: Request):
-        _m = _get_main_mod()
-        u = require_user(request)
-        apply_fn = getattr(_m, "apply_vault_rules", None)
-        moved = 0
-        if apply_fn:
-            with STATE_LOCK:
-                for f in STATE.get("files", []):
-                    if f.get("type") != "file" or f.get("trashed"):
-                        continue
-                    dest_pid, tags = apply_fn(f["name"], f.get("parent_id"))
-                    if dest_pid != f.get("parent_id"):
-                        f["parent_id"] = dest_pid
-                        moved += 1
-                    for t in tags:
-                        if t not in f.setdefault("tags", []):
-                            f["tags"].append(t)
-                            moved += 1
-            save_state(STATE, sync_hf=True)
-        add_audit(u["username"], "RULES_RUN", "INFO", "Aplikováno: " + str(moved))
-        return {"ok": True, "updated": moved}
+    @router.post("/api/media/collection/toggle")
+    async def media_collection_toggle(request: Request):
+        _, prof = _require_profile(request)
+        body = await request.json()
+        cname, kind, item_key = str(body.get("name") or "Můj seznam").strip()[:60], str(body.get("kind") or "watchlist"), str(body.get("item_key") or "").strip()
+        if not item_key:
+            raise HTTPException(status_code=400)
+        scope_key = _profile_scope_key(prof)
+        with _get_conn() as conn:
+            row = conn.execute("SELECT * FROM media_collections WHERE owner=? AND name=?", (scope_key, cname)).fetchone()
+            if row:
+                items = json.loads(row["items_json"] or "[]")
+                if item_key in items:
+                    items.remove(item_key)
+                    added = False
+                else:
+                    items.append(item_key)
+                    added = True
+                conn.execute("UPDATE media_collections SET items_json=? WHERE id=?", (json.dumps(items), row["id"]))
+            else:
+                items, added = [item_key], True
+                conn.execute("INSERT INTO media_collections (id, owner, name, kind, items_json, created_at) VALUES (?,?,?,?,?,?)", ("col_" + uuid.uuid4().hex[:8], scope_key, cname, kind, json.dumps(items), now_iso()))
+            conn.commit()
+        return {"ok": True, "added": added, "items": items}
+
+    @router.get("/api/media/studio/overview")
+    def media_studio_overview(request: Request):
+        u, prof = _require_media_admin(request)
+        lib = _scan_library(u, prof, apply_parental_filter=False)
+        total_bytes = sum(m["size_bytes"] for m in lib["movies"]) + sum(ep["size_bytes"] for s in lib["series"] for eps in s["seasons"].values() for ep in eps) + sum(t["size_bytes"] for t in lib["tracks"])
+        return {"ok": True, "profile": prof, "total_bytes": total_bytes, **lib}
+
+    @router.post("/api/media/tmdb-search")
+    async def media_tmdb_search(request: Request):
+        _require_media_admin(request)
+        body = await request.json()
+        key = _tmdb_key()
+        if not key:
+            return {"ok": True, "tmdb_configured": False, "results": []}
+        yr = int(body["year"]) if body.get("year") else None
+        return {"ok": True, "tmdb_configured": True, "results": _tmdb_search(str(body.get("query") or "").strip(), str(body.get("kind") or "movie"), key, yr)}
+
+    @router.post("/api/media/meta")
+    async def media_save_meta(request: Request):
+        u, _ = _require_media_admin(request)
+        body = await request.json()
+        mkey = str(body.get("media_key") or "").strip()
+        if not mkey:
+            raise HTTPException(status_code=400, detail="Chybí media_key")
+        extra = _tmdb_enrich_item(int(body["tmdb_id"]), str(body.get("kind") or "movie"), _tmdb_key()) if (body.get("tmdb_id") and _tmdb_key() and not body.get("cast")) else {}
+        age_rating = int(body["age_rating"]) if body.get("age_rating") is not None else int(extra.get("age_rating", 0))
+        kids_safe = 1 if (body.get("kids_safe") if "kids_safe" in body else extra.get("kids_safe", 0)) else 0
+        with _get_conn() as conn:
+            conn.execute(
+                """INSERT INTO media_meta (media_key, kind, title, original_title, year, overview, poster_url, backdrop_url, rating, genres_json, tmdb_id, age_rating, kids_safe, intro_start, intro_end, credits_start, director, cast_json, trailer_url, updated_at)
+                   VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                   ON CONFLICT(media_key) DO UPDATE SET title=excluded.title, original_title=excluded.original_title, year=excluded.year, overview=excluded.overview, poster_url=excluded.poster_url, backdrop_url=excluded.backdrop_url, rating=excluded.rating, genres_json=excluded.genres_json, tmdb_id=excluded.tmdb_id, age_rating=excluded.age_rating, kids_safe=excluded.kids_safe, intro_start=excluded.intro_start, intro_end=excluded.intro_end, credits_start=excluded.credits_start, director=excluded.director, cast_json=excluded.cast_json, trailer_url=excluded.trailer_url, updated_at=excluded.updated_at""",
+                (mkey, str(body.get("kind") or "movie"), str(body.get("title") or "Bez názvu")[:160], str(body.get("original_title") or "")[:160], int(body["year"]) if body.get("year") else None, str(body.get("overview") or "")[:2000], str(body.get("poster_url") or "")[:500], str(body.get("backdrop_url") or "")[:500], float(body.get("rating") or 0), json.dumps(body.get("genres") or extra.get("genres") or [], ensure_ascii=False), int(body["tmdb_id"]) if body.get("tmdb_id") else None, age_rating, kids_safe, int(body.get("intro_start") or 0), int(body.get("intro_end") or 0), int(body.get("credits_start") or 0), str(body.get("director") or extra.get("director") or "")[:120], json.dumps(body.get("cast") or extra.get("cast") or [], ensure_ascii=False), str(body.get("trailer_url") or extra.get("trailer_url") or "")[:300], now_iso()),
+            )
+            conn.commit()
+        add_audit(u["username"], "MEDIA_META_SAVE", "INFO", "Upravena metadata " + mkey)
+        return {"ok": True}
+
+    @router.post("/api/media/auto-enrich")
+    def media_auto_enrich(request: Request):
+        u, prof = _require_media_admin(request)
+        key = _tmdb_key()
+        if not key:
+            raise HTTPException(status_code=400, detail="Na serveru není nastavený TMDB_API_KEY")
+        lib = _scan_library(u, prof, apply_parental_filter=False)
+        enriched = 0
+        with _get_conn() as conn:
+            for item in (lib["movies"] + lib["series"])[:40]:
+                if item.get("tmdb_id") or item.get("poster_url"):
+                    continue
+                res = _tmdb_search(item["title"], item["kind"], key, item.get("year"))
+                if res:
+                    top = res[0]
+                    extra = _tmdb_enrich_item(int(top["tmdb_id"]), item["kind"], key)
+                    conn.execute(
+                        """INSERT INTO media_meta (media_key, kind, title, original_title, year, overview, poster_url, backdrop_url, rating, genres_json, tmdb_id, age_rating, kids_safe, director, cast_json, trailer_url, updated_at)
+                           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+                           ON CONFLICT(media_key) DO UPDATE SET title=excluded.title, year=excluded.year, overview=excluded.overview, poster_url=excluded.poster_url, backdrop_url=excluded.backdrop_url, rating=excluded.rating, genres_json=excluded.genres_json, tmdb_id=excluded.tmdb_id, age_rating=excluded.age_rating, kids_safe=excluded.kids_safe, director=excluded.director, cast_json=excluded.cast_json, trailer_url=excluded.trailer_url, updated_at=excluded.updated_at""",
+                        (item["media_key"], item["kind"], top["title"] or item["title"], top.get("original_title") or "", top.get("year") or item.get("year"), top.get("overview") or "", top.get("poster_url") or "", top.get("backdrop_url") or "", top.get("rating") or 0, json.dumps(extra.get("genres") or [], ensure_ascii=False), top.get("tmdb_id"), extra.get("age_rating", 12), extra.get("kids_safe", 0), extra.get("director", ""), json.dumps(extra.get("cast") or [], ensure_ascii=False), extra.get("trailer_url", ""), now_iso()),
+                    )
+                    enriched += 1
+            conn.commit()
+        return {"ok": True, "enriched": enriched}
+
+    @router.delete("/api/media/file/{file_id}")
+    def media_delete_file(file_id: str, request: Request):
+        u, _ = _require_media_admin(request)
+        with STATE_LOCK:
+            for f in STATE.get("files", []):
+                if f["id"] == file_id:
+                    f["trashed"] = True
+                    f["updated_at"] = now_iso()
+        save_state(STATE, sync_hf=True)
+        add_audit(u["username"], "MEDIA_DELETE", "WARN", "Soubor " + file_id + " přesunut do koše")
+        return {"ok": True}
+
+    @router.get("/media/studio", response_class=HTMLResponse)
+    def media_studio_page(request: Request):
+        u = current_user(request)
+        if not u:
+            return RedirectResponse(url="/", status_code=302)
+        prof = _active_profile(request, u)
+        if not prof or not (prof.get("can_upload_media") or prof.get("can_manage_family")):
+            return RedirectResponse(url="/profiles?next=/media/studio", status_code=302)
+        return HTMLResponse(MEDIA_STUDIO_HTML)
 
     app.include_router(router)
+
+
+MEDIA_STUDIO_HTML = r"""<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>VaultMedia Studio — Správa pro Rodiče & Adminy</title>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;600;700;800;900&family=JetBrains+Mono:wght@500;600&display=swap" rel="stylesheet">
+  <style>
+    :root { --bg:#05070C; --card:#0D121E; --border:rgba(255,255,255,0.09); --text:#F8FAFC; --muted:#94A3B8; --amber:#E5A00D; --cyan:#38BDF8; --ok:#22C55E; --bad:#EF4444; }
+    * { box-sizing:border-box; }
+    body { margin:0; background:var(--bg); color:var(--text); font-family:Inter,system-ui,sans-serif; padding:24px; }
+    .mono { font-family:'JetBrains Mono', monospace; }
+    .wrap { max-width:1240px; margin:0 auto; }
+    .card { background:var(--card); border:1px solid var(--border); border-radius:20px; padding:22px; margin-bottom:16px; }
+    .btn { padding:9px 14px; border-radius:10px; border:1px solid var(--border); background:rgba(255,255,255,0.06); color:#fff; font-weight:700; font-size:12.5px; cursor:pointer; text-decoration:none; display:inline-flex; align-items:center; gap:6px; }
+    .btn-amber { background:linear-gradient(135deg,var(--amber),#F97316); color:#090B10; border:none; font-weight:800; }
+    .btn-pri { background:linear-gradient(135deg,var(--cyan),#6366F1); border:none; }
+    .btn-bad { background:rgba(239,68,68,0.16); color:#fca5a5; border-color:rgba(239,68,68,0.35); }
+    .inp, .sel, .txt { width:100%; padding:10px 12px; border-radius:10px; background:#03050a; border:1px solid rgba(255,255,255,0.14); color:#fff; font-size:13px; margin-bottom:9px; outline:none; }
+    .pill { padding:3px 9px; border-radius:99px; font-size:10.5px; font-weight:800; background:rgba(229,160,13,0.16); color:var(--amber); }
+    .pill.ok { background:rgba(34,197,94,0.15); color:var(--ok); }
+    .grid-2 { display:grid; grid-template-columns:1fr 1.2fr; gap:16px; }
+    @media (max-width:940px) { .grid-2 { grid-template-columns:1fr; } }
+    .modal-bg { position:fixed; inset:0; background:rgba(2,4,10,0.82); backdrop-filter:blur(10px); display:none; place-items:center; z-index:100; padding:16px; }
+    .modal-bg.open { display:grid; }
+    .modal { width:min(620px,95vw); max-height:90vh; overflow:auto; background:var(--card); border:1px solid rgba(255,255,255,0.16); border-radius:20px; padding:24px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px; flex-wrap:wrap; gap:12px;">
+      <div>
+        <span class="pill">POUZE RODIČ / SPRÁVCE MÉDIÍ</span>
+        <h1 style="margin:6px 0 4px; font-size:24px; font-weight:900;">VaultMedia Studio — Správa knihovny</h1>
+        <div style="font-size:13px; color:var(--muted);">Nahrávání 4K filmů, seriálů a hudby, věkové limity (0+–18+), titulky a časování Skip Intro</div>
+      </div>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button class="btn btn-pri" onclick="autoEnrich()">Doplnit vše z TMDB</button>
+        <a class="btn" href="/family">Rodina & PINy</a>
+        <a class="btn btn-amber" href="/media">Otevřít Kino /media</a>
+        <a class="btn" href="/">← VaultGrid OS</a>
+      </div>
+    </div>
+    <div class="grid-2">
+      <div class="card">
+        <h3 style="margin:0 0 10px;">Nahrát nové filmy, seriály, hudbu & .SRT</h3>
+        <select class="sel" id="up-folder"><option value="">Kořen (/)</option></select>
+        <div style="display:flex; gap:6px; margin-bottom:10px;"><input class="inp" id="up-new-fld" placeholder="Nová složka (např. Pohádky)" style="margin:0;"><button class="btn" onclick="mkFld()">Vytvořit</button></div>
+        <div id="up-drop" onclick="document.getElementById('up-f').click()" style="border:2px dashed rgba(229,160,13,0.45); border-radius:16px; padding:32px 16px; text-align:center; cursor:pointer; background:rgba(229,160,13,0.04);"><strong>Klikni nebo sem přetáhni média (.mp4, .mkv, .flac, .srt)</strong><input id="up-f" type="file" multiple style="display:none;" onchange="doUpload(this.files)"></div>
+        <div id="up-prog" style="display:none; margin-top:12px;"><div style="display:flex;justify-content:space-between;font-size:12px;margin-bottom:4px;"><strong id="up-st">Nahrávám...</strong><span class="mono" id="up-pct">0%</span></div><div style="height:7px;background:#03050a;border-radius:99px;overflow:hidden;"><div id="up-bar" style="height:100%;width:0%;background:var(--amber);"></div></div></div>
+      </div>
+      <div class="card">
+        <h3 style="margin:0 0 12px;">Přehled knihovny</h3>
+        <div id="st-kpis" style="display:grid; grid-template-columns:repeat(2,1fr); gap:10px; margin-bottom:14px;"></div>
+        <input class="inp" id="st-q" placeholder="Filtrovat filmy a seriály..." oninput="renderCatalog()">
+        <div id="st-list" style="max-height:360px; overflow-y:auto;"></div>
+      </div>
+    </div>
+  </div>
+  <div class="modal-bg" id="ed-bg" onclick="if(event.target===this)this.classList.remove('open')"><div class="modal" id="ed-box"></div></div>
+  <script>
+    let DATA = { movies:[], series:[], albums:[] };
+    function esc(s) { return String(s||'').replace(/[&<>"']/g, c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+    function fmtB(n) { return (n/(1024*1024*1024)>=1 ? (n/(1024*1024*1024)).toFixed(2)+' GB' : (n/(1024*1024)).toFixed(1)+' MB'); }
+    async function load() {
+      const [ov, boot] = await Promise.all([(await fetch('/api/media/studio/overview')).json(), (await fetch('/api/bootstrap')).json()]);
+      DATA = ov;
+      document.getElementById('up-folder').innerHTML = '<option value="">Kořen (/)</option>' + (boot.files||[]).filter(f=>f.type==='folder'&&!f.trashed).map(f=>`<option value="${esc(f.id)}">${esc(f.name)}</option>`).join('');
+      document.getElementById('st-kpis').innerHTML = `<div style="padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid var(--border);"><strong>${(ov.movies||[]).length} Filmů</strong></div><div style="padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid var(--border);"><strong>${(ov.series||[]).length} Seriálů</strong></div><div style="padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid var(--border);"><strong>${(ov.albums||[]).length} Alb Hi-Fi</strong></div><div style="padding:12px;border-radius:12px;background:rgba(255,255,255,0.03);border:1px solid var(--border);"><strong class="mono">${fmtB(ov.total_bytes||0)}</strong></div>`;
+      renderCatalog();
+    }
+    function renderCatalog() {
+      const q = (document.getElementById('st-q').value || '').trim().toLowerCase();
+      document.getElementById('st-list').innerHTML = [...(DATA.movies||[]), ...(DATA.series||[])].filter(x=>!q||x.title.toLowerCase().includes(q)).map(it=>`<div style="display:flex;justify-content:space-between;align-items:center;padding:10px;border:1px solid var(--border);border-radius:12px;margin-bottom:7px;gap:10px;"><div style="min-width:0;"><strong>${esc(it.title)}</strong><div style="font-size:11px;color:var(--muted);"><span class="pill ${it.kids_safe?'ok':''}">${it.age_rating}+ ${it.kids_safe?'• DĚTI':''}</span> ${it.kind==='tv'?it.episodes_count+' epizod':fmtB(it.size_bytes)}</div></div><div style="display:flex;gap:5px;"><button class="btn" style="padding:5px 10px;font-size:11.5px;" onclick="editItem('${esc(it.media_key)}')">Nastavení</button>${it.file_id?`<button class="btn btn-bad" style="padding:5px 10px;font-size:11.5px;" onclick="delFile('${esc(it.file_id)}')">Smazat</button>`:''}</div></div>`).join('') || '<div style="color:var(--muted);">Žádná videa.</div>';
+    }
+    function editItem(mkey) {
+      const it = [...(DATA.movies||[]), ...(DATA.series||[])].find(x=>x.media_key===mkey); if(!it) return;
+      document.getElementById('ed-box').innerHTML = `<h3 style="margin:0 0 12px;">Správa: ${esc(it.title)}</h3>${DATA.tmdb_configured?`<div style="display:flex;gap:6px;margin-bottom:8px;"><input class="inp" id="tm-q" value="${esc(it.title)}" style="margin:0;"><button class="btn btn-pri" onclick="findTmdb('${esc(mkey)}','${esc(it.kind)}')">TMDB</button></div><div id="tm-out" style="max-height:140px;overflow:auto;margin-bottom:8px;"></div>`:''}<input class="inp" id="e-title" value="${esc(it.title)}"><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><select class="sel" id="e-age">${[0,6,12,15,18].map(v=>`<option value="${v}" ${it.age_rating===v?'selected':''}>${v}+ let</option>`).join('')}</select><input class="inp" id="e-year" value="${it.year||''}" placeholder="Rok"></div><label style="display:flex;gap:8px;margin-bottom:10px;"><input type="checkbox" id="e-kids" ${it.kids_safe?'checked':''}> Bezpečné pro děti</label><div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;"><input class="inp mono" id="e-is" type="number" value="${it.intro_start||0}" placeholder="Intro od (s)"><input class="inp mono" id="e-ie" type="number" value="${it.intro_end||0}" placeholder="Intro do (s)"></div><input class="inp" id="e-post" value="${esc(it.poster_url||'')}" placeholder="Plakát URL"><input class="inp" id="e-back" value="${esc(it.backdrop_url||'')}" placeholder="Pozadí URL"><textarea class="txt" id="e-ov" rows="3">${esc(it.overview||'')}</textarea><div style="display:flex;justify-content:flex-end;gap:8px;"><button class="btn" onclick="document.getElementById('ed-bg').classList.remove('open')">Zavřít</button><button class="btn btn-amber" onclick="saveItem('${esc(mkey)}','${esc(it.kind)}')">Uložit</button></div>`;
+      document.getElementById('ed-bg').classList.add('open');
+    }
+    async function findTmdb(mkey, kind) { const d = await (await fetch('/api/media/tmdb-search',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({query:document.getElementById('tm-q').value,kind})})).json(); window._TRES = d.results||[]; document.getElementById('tm-out').innerHTML = window._TRES.map((r,i)=>`<div style="display:flex;justify-content:space-between;padding:6px;border-bottom:1px solid var(--border);font-size:12px;"><span>${esc(r.title)} (${r.year||'-'})</span><button class="btn" style="padding:3px 8px;font-size:11px;" onclick="pickTmdb('${esc(mkey)}','${esc(kind)}',${i})">Vybrat</button></div>`).join(''); }
+    async function pickTmdb(mkey, kind, i) { await fetch('/api/media/meta',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({media_key:mkey,kind,...window._TRES[i]})}); document.getElementById('ed-bg').classList.remove('open'); load(); }
+    async function saveItem(mkey, kind) { await fetch('/api/media/meta',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({media_key:mkey,kind,title:document.getElementById('e-title').value,year:document.getElementById('e-year').value||null,age_rating:Number(document.getElementById('e-age').value),kids_safe:document.getElementById('e-kids').checked,intro_start:Number(document.getElementById('e-is').value||0),intro_end:Number(document.getElementById('e-ie').value||0),poster_url:document.getElementById('e-post').value,backdrop_url:document.getElementById('e-back').value,overview:document.getElementById('e-ov').value})}); document.getElementById('ed-bg').classList.remove('open'); load(); }
+    async function autoEnrich() { const r = await fetch('/api/media/auto-enrich',{method:'POST'}); if(r.ok){ alert('Doplněno: '+(await r.json()).enriched); load(); } else alert('Nastav TMDB_API_KEY.'); }
+    async function delFile(fid) { if(!confirm('Do koše?')) return; await fetch('/api/media/file/'+encodeURIComponent(fid),{method:'DELETE'}); load(); }
+    async function mkFld() { const name = document.getElementById('up-new-fld').value.trim(); if(!name) return; await fetch('/api/ultra/files/mkdir',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name,parent_id:document.getElementById('up-folder').value||null})}); document.getElementById('up-new-fld').value=''; load(); }
+    async function doUpload(files) {
+      if(!files||!files.length) return;
+      const pid = document.getElementById('up-folder').value||null, box=document.getElementById('up-prog'), st=document.getElementById('up-st'), bar=document.getElementById('up-bar'), pct=document.getElementById('up-pct'); box.style.display='block';
+      for(const f of Array.from(files)){
+        st.textContent='Nahrávám: '+f.name;
+        if(f.size>20*1024*1024){
+          const CS=4*1024*1024, tot=Math.max(1,Math.ceil(f.size/CS)), hs=[];
+          for(let i=0;i<tot;i++){ const dg=await crypto.subtle.digest('SHA-256',await f.slice(i*CS,Math.min(f.size,(i+1)*CS)).arrayBuffer()); hs.push(Array.from(new Uint8Array(dg)).map(b=>b.toString(16).padStart(2,'0')).join('')); }
+          const plan=await (await fetch('/api/delta/plan',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({hashes:hs})})).json();
+          const miss=new Set(plan.missing||[]), sent=new Set();
+          for(let i=0;i<tot;i++){ if(miss.has(hs[i])&&!sent.has(hs[i])){ await fetch('/api/delta/chunk/'+hs[i],{method:'PUT',body:f.slice(i*CS,Math.min(f.size,(i+1)*CS))}); sent.add(hs[i]); } const p=Math.round(((i+1)/tot)*100); bar.style.width=p+'%'; pct.textContent=p+'%'; }
+          await fetch('/api/delta/commit',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:f.name,mime:f.type,size_bytes:f.size,chunk_size:CS,chunks:hs,parent_id:pid})});
+        } else {
+          const fd=new FormData(); fd.append('file',f); if(pid) fd.append('parent_id',pid);
+          await fetch('/api/files/upload',{method:'POST',body:fd}); bar.style.width='100%'; pct.textContent='100%';
+        }
+      }
+      st.textContent='Hotovo!'; load();
+    }
+    const dz=document.getElementById('up-drop'); dz.addEventListener('dragover',e=>{e.preventDefault();dz.style.borderColor='#22C55E';}); dz.addEventListener('drop',e=>{e.preventDefault();doUpload(e.dataTransfer.files);});
+    load();
+  </script>
+</body>
+</html>
+"""
